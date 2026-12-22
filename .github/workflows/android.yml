@@ -12,13 +12,32 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout SONIX
         uses: actions/checkout@v4
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android native build tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+      - name: Fetch Piper Android engine
+        run: |
+          git clone --recurse-submodules https://github.com/piper-tts-apps/piper-kotlin.git ../piper-kotlin
+          ../piper-kotlin/scripts/fetch-native-deps.sh
+          ../piper-kotlin/scripts/stage-espeak-data.sh
+      - name: Bundle Serena High offline voice
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL --retry 4 --retry-delay 2 "https://huggingface.co/committa/it_IT-serena-high/resolve/main/it_IT-serena-high.onnx?download=true" -o app/src/main/assets/it_IT-serena-high.onnx
+          curl -fL --retry 4 --retry-delay 2 "https://huggingface.co/committa/it_IT-serena-high/resolve/main/it_IT-serena-high.onnx.json?download=true" -o app/src/main/assets/it_IT-serena-high.onnx.json
+          cp -R ../piper-kotlin/third-party/espeak-ng/build/espeak-ng-data app/src/main/assets/espeak-ng-data
+          test -s app/src/main/assets/it_IT-serena-high.onnx
+          test -s app/src/main/assets/it_IT-serena-high.onnx.json
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
