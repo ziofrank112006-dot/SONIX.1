@@ -567,8 +567,15 @@ private fun CallHistoryPanel(
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                         Text(call.name?.takeIf { it.isNotBlank() } ?: call.number.ifBlank { "Numero sconosciuto" },
                             color = Color.White, fontWeight = FontWeight.SemiBold)
+                        val callType = when (call.type) {
+                            CallLog.Calls.MISSED_TYPE -> "Persa"
+                            CallLog.Calls.INCOMING_TYPE -> "Ricevuta"
+                            CallLog.Calls.OUTGOING_TYPE -> "Effettuata"
+                            CallLog.Calls.REJECTED_TYPE -> "Rifiutata"
+                            else -> "Chiamata"
+                        }
                         Text(
-                            "${call.number} • ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(call.date))} • ${call.durationSeconds}s",
+                            "$callType • ${call.number} • ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(call.date))} • ${call.durationSeconds}s",
                             color = Muted, fontSize = 11.sp
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
