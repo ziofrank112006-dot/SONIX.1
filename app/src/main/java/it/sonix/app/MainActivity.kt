@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
                 SonixHome(
                     contactsRepository = ContactsRepository(this),
                     dialerRepository = DialerRepository(this),
+                    favoritesRepository = FavoritesRepository(this),
                     onRequestDialerRole = { requestDefaultDialerRole() },
                     onTestVoice = {
                         tts?.speak(
@@ -109,6 +110,7 @@ class MainActivity : ComponentActivity() {
 private fun SonixHome(
     contactsRepository: ContactsRepository,
     dialerRepository: DialerRepository,
+    favoritesRepository: FavoritesRepository,
     onRequestDialerRole: () -> Unit,
     onTestVoice: () -> Unit
 ) {
@@ -118,6 +120,7 @@ private fun SonixHome(
     }
     val contacts = remember { mutableStateOf(contactsRepository.loadContacts()) }
     val searchText = remember { mutableStateOf("") }
+    val favorites = remember { mutableStateOf(favoritesRepository.load()) }
     val callLogPermission = remember { mutableStateOf(dialerRepository.hasCallLogPermission()) }
     val callLog = remember { mutableStateOf(dialerRepository.recentCalls()) }
     val callLogPermissionLauncher = rememberLauncherForActivityResult(
@@ -183,6 +186,10 @@ private fun SonixHome(
                     },
                     onRefresh = { contacts.value = contactsRepository.loadContacts() },
                     repository = contactsRepository,
+                    favorites = favorites.value,
+                    onToggleFavorite = { contact, favorite ->
+                        favorites.value = favoritesRepository.setFavorite(contact, favorite)
+                    },
                     onDial = { dialerRepository.openDialer(it) }
                 )
                 else -> CallHistoryPanel(
@@ -247,8 +254,14 @@ private fun ContactsPanel(
     onRequestPermission: () -> Unit,
     onRefresh: () -> Unit,
     repository: ContactsRepository,
+    favorites: Set<String>,
+    onToggleFavorite: (SonixContact, Boolean) -> Unit,
     onDial: (String) -> Unit
 ) {
+    val favoritesOnly = remember { mutableStateOf(false) }
+    val filteredContacts = repository.search(query, contacts).filter {
+        !favoritesOnly.value || favorites.contains("${it.id}:${it.phoneNumber}")
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         Text("Rubrica", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
@@ -257,6 +270,14 @@ private fun ContactsPanel(
             Spacer(Modifier.height(12.dp))
             Button(onClick = onRequestPermission) { Text("CONSENTI ACCESSO ALLA RUBRICA") }
         } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { favoritesOnly.value = false }) {
+                    Text("TUTTI", color = if (!favoritesOnly.value) Cyan else Muted, fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = { favoritesOnly.value = true }) {
+                    Text("★ PREFERITI", color = if (favoritesOnly.value) Cyan else Muted, fontSize = 11.sp)
+                }
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
@@ -270,13 +291,29 @@ private fun ContactsPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("${repository.search(query, contacts).size} contatti trovati", color = Muted, fontSize = 12.sp)
+                Text("${filteredContacts.size} contatti trovati", color = Muted, fontSize = 12.sp)
                 Button(onClick = onRefresh) { Text("AGGIORNA") }
             }
             LazyColumn(modifier = Modifier.weight(1f)) {
-                items(repository.search(query, contacts), key = { "${it.id}:${it.phoneNumber}" }) { contact ->
+                items(filteredContacts, key = { "${it.id}:${it.phoneNumber}" }) { contact ->
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
-                        Text(contact.displayName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(contact.displayName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(
+                                if (favorites.contains("${contact.id}:${contact.phoneNumber}")) "★" else "☆",
+                                color = Cyan,
+                                fontSize = 22.sp,
+                                modifier = Modifier
+                            )
+                            OutlinedButton(onClick = {
+                                val key = "${contact.id}:${contact.phoneNumber}"
+                                onToggleFavorite(contact, !favorites.contains(key))
+                            }) { Text(if (favorites.contains("${contact.id}:${contact.phoneNumber}")) "RIMUOVI" else "PREFERITO", color = Cyan, fontSize = 9.sp) }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
