@@ -4,73 +4,87 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.telecom.Call
 import android.telecom.InCallService
 import androidx.core.app.NotificationCompat
+import java.util.concurrent.CopyOnWriteArrayList
 
 class SonixInCallService : InCallService() {
     companion object {
-        @Volatile
-        var activeCall: Call? = null
-            private set
+        private val liveCalls = CopyOnWriteArrayList<Call>()
+        val calls: List<Call> get() = liveCalls.toList()
+        val activeCall: Call?
+            get() = liveCalls.firstOrNull { it.state == Call.STATE_ACTIVE }
+                ?: liveCalls.firstOrNull { it.state == Call.STATE_RINGING }
+                ?: liveCalls.firstOrNull()
+
         const val CHANNEL_ID = "sonix_calls"
         const val NOTIFICATION_ID = 7301
+
+        fun answer(call: Call) = call.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
+        fun reject(call: Call) = call.reject(false, null)
+        fun disconnect(call: Call) = call.disconnect()
+        fun hold(call: Call) = call.hold()
+        fun unhold(call: Call) = call.unhold()
     }
 
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
-            showCallNotification(call)
-            if (state == Call.STATE_DISCONNECTED) {
-                getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-            }
+            showCallNotification()
+            if (state == Call.STATE_DISCONNECTED) liveCalls.remove(call)
         }
-
         override fun onDetailsChanged(call: Call, details: Call.Details) {
-            showCallNotification(call)
+            showCallNotification()
         }
     }
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
-        activeCall = call
+        liveCalls.addIfAbsent(call)
         call.registerCallback(callback)
-        showCallNotification(call)
+        showCallNotification()
     }
 
     override fun onCallRemoved(call: Call) {
         call.unregisterCallback(callback)
-        if (activeCall === call) activeCall = null
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        liveCalls.remove(call)
+        showCallNotification()
         super.onCallRemoved(call)
     }
 
-    private fun showCallNotification(call: Call) {
+    private fun showCallNotification() {
         createChannel()
-        val handle = call.details.handle
-        val number = handle?.schemeSpecificPart.orEmpty()
-        val displayName = call.details.callerDisplayName?.takeIf { it.isNotBlank() }
+        val current = liveCalls.firstOrNull { it.state == Call.STATE_RINGING }
+            ?: liveCalls.firstOrNull { it.state == Call.STATE_ACTIVE }
+            ?: liveCalls.firstOrNull()
+        val manager = getSystemService(NotificationManager::class.java)
+        if (current == null) {
+            manager.cancel(NOTIFICATION_ID)
+            return
+        }
+        val number = current.details.handle?.schemeSpecificPart.orEmpty()
+        val displayName = current.details.callerDisplayName?.takeIf { it.isNotBlank() }
             ?: number.ifBlank { "Numero sconosciuto" }
-        val incoming = call.state == Call.STATE_RINGING
+        val incoming = current.state == Call.STATE_RINGING
         val openIntent = Intent(this, InCallActivity::class.java)
-        val contentPendingIntent = PendingIntent.getActivity(
+        val pending = PendingIntent.getActivity(
             this, 1, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle(if (incoming) "Chiamata in arrivo" else "SONIX • Chiamata")
-            .setContentText(displayName)
+            .setContentText(if (liveCalls.size > 1) "$displayName • seconda chiamata" else displayName)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setOngoing(call.state != Call.STATE_DISCONNECTED)
+            .setOngoing(true)
             .setAutoCancel(false)
-            .setContentIntent(contentPendingIntent)
-            .setFullScreenIntent(contentPendingIntent, incoming)
+            .setContentIntent(pending)
+            .setFullScreenIntent(pending, incoming)
             .build()
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        manager.notify(NOTIFICATION_ID, notification)
     }
 
     private fun createChannel() {
