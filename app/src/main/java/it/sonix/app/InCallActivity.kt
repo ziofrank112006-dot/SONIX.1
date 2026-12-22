@@ -6,6 +6,7 @@ import android.telecom.Call
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class InCallActivity : Activity() {
@@ -35,7 +36,10 @@ class InCallActivity : Activity() {
             setPadding(28, 48, 28, 32)
             setBackgroundColor(android.graphics.Color.rgb(5, 10, 18))
         }
-        setContentView(root)
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(root)
+        })
         refresh()
     }
 
