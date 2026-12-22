@@ -41,9 +41,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -171,9 +173,9 @@ class MainActivity : ComponentActivity() {
         }
         val target = command
             .removePrefix("per favore ")
-            .removePrefix("chiama ")
-            .removePrefix("telefona a ")
             .removePrefix("chiama il numero ")
+            .removePrefix("telefona a ")
+            .removePrefix("chiama ")
             .trim()
         if (target == command) {
             status("Comando non riconosciuto. Prova: chiama seguito dal nome.")
@@ -362,11 +364,21 @@ private fun HomePanel(
     onStartVoice: ((String) -> Unit) -> Unit
 ) {
     val voiceStatus = remember { mutableStateOf("Assistente vocale offline pronto") }
+    val context = LocalContext.current
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) onStartVoice { voiceStatus.value = it }
         else voiceStatus.value = "Permesso microfono negato."
+    }
+    LaunchedEffect(Unit) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            onStartVoice { voiceStatus.value = it }
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(20.dp))
