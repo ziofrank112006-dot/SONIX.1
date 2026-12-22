@@ -300,7 +300,7 @@ class MainActivity : ComponentActivity() {
         }
         pendingCallNumber = number
         val who = match?.displayName ?: number
-        speakOffline("Vuoi chiamare $who? Di procedi oppure non procedere.")
+        speakOffline("Vuoi chiamare $who? Per confermare pronuncia procedi, per annullare pronuncia non procedere.")
         status("Conferma: premi il microfono e dì «procedi» oppure «non procedere».")
     }
 
