@@ -20,9 +20,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +54,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -633,52 +639,112 @@ private fun DialerPanel(
 ) {
     val number = remember(initialNumber) { mutableStateOf(initialNumber) }
     val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#")
+    val rotations = listOf(-12f, 45f, 90f, -45f, 8f, -8f, 25f, -90f, 12f, -18f, 0f, 32f)
 
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Tastierino", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = number.value,
-            onValueChange = { value ->
-                number.value = value.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }.take(40)
-            },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text("Digita un numero") }
+        Text(
+            "TASTIERINO",
+            color = Cyan,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 5.sp
         )
+        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(54.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (number.value.isBlank()) {
+                Text("INSERISCI NUMERO", color = Muted.copy(alpha = 0.65f), fontSize = 11.sp, letterSpacing = 2.sp)
+            }
+            BasicTextField(
+                value = number.value,
+                onValueChange = { value ->
+                    number.value = value.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }.take(40)
+                },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    color = Color.White,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = 3.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    shadow = Shadow(Cyan.copy(alpha = 0.75f), Offset.Zero, 18f)
+                ),
+                cursorBrush = SolidColor(Cyan),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+            )
+        }
         Spacer(Modifier.height(12.dp))
-        for (row in keys.chunked(3)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                row.forEach { key ->
-                    OutlinedButton(
-                        onClick = { number.value += key },
-                        modifier = Modifier.weight(1f).height(58.dp)
-                    ) {
-                        Text(key, color = Color.White, fontSize = 20.sp)
+        keys.forEachIndexed { index, key ->
+            if (index % 3 == 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(69.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    (index until index + 3).forEach { keyIndex ->
+                        val digit = keys[keyIndex]
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(68.dp)
+                                .graphicsLayer { rotationZ = rotations[keyIndex] }
+                                .clickable { number.value += digit },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                digit,
+                                color = if (digit == "*" || digit == "#") Color(0xFF76E8FF) else Color.White,
+                                fontSize = 43.sp,
+                                fontWeight = FontWeight.ExtraLight,
+                                letterSpacing = 1.sp,
+                                style = androidx.compose.ui.text.TextStyle(
+                                    shadow = Shadow(Cyan.copy(alpha = 0.95f), Offset.Zero, 22f)
+                                )
+                            )
+                        }
                     }
                 }
             }
-            Spacer(Modifier.height(7.dp))
         }
+        Spacer(Modifier.height(10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedButton(onClick = { number.value = number.value.dropLast(1) }, modifier = Modifier.weight(1f)) {
-                Text("⌫", color = Cyan, fontSize = 18.sp)
+            Text(
+                "⌫",
+                color = Color(0xFF7DEBFF),
+                fontSize = 31.sp,
+                modifier = Modifier.clickable { number.value = number.value.dropLast(1) }
+                    .graphicsLayer { rotationZ = -18f }
+            )
+            Box(
+                modifier = Modifier
+                    .clickable { if (number.value.any { it.isDigit() || it == '+' || it == '*' || it == '#' }) onDial(number.value) }
+                    .background(
+                        Brush.radialGradient(listOf(Color(0xFF4DF5FF).copy(alpha = 0.35f), Color.Transparent)),
+                        CircleShape
+                    )
+                    .padding(horizontal = 26.dp, vertical = 13.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "CHIAMATA",
+                    color = Color(0xFF8CFFDA),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 3.sp,
+                    style = androidx.compose.ui.text.TextStyle(
+                        shadow = Shadow(Color(0xFF00FFB3), Offset.Zero, 20f)
+                    )
+                )
             }
-            Button(
-                onClick = { onDial(number.value) },
-                enabled = number.value.any { it.isDigit() || it == '+' || it == '*' || it == '#' },
-                modifier = Modifier.weight(2f),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF087D56))
-            ) { Text("APRI CHIAMATA", color = Color.White) }
         }
     }
 }
