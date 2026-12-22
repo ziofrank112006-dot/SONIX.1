@@ -20,6 +20,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -688,25 +693,13 @@ private fun DialerPanel(
                 ) {
                     (index until index + 3).forEach { keyIndex ->
                         val digit = keys[keyIndex]
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(68.dp)
-                                .graphicsLayer { rotationZ = rotations[keyIndex] }
-                                .clickable { number.value += digit },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                digit,
-                                color = if (digit == "*" || digit == "#") Color(0xFF76E8FF) else Color.White,
-                                fontSize = 43.sp,
-                                fontWeight = FontWeight.ExtraLight,
-                                letterSpacing = 1.sp,
-                                style = androidx.compose.ui.text.TextStyle(
-                                    shadow = Shadow(Cyan.copy(alpha = 0.95f), Offset.Zero, 22f)
-                                )
-                            )
-                        }
+                        FloatingKey(
+                            digit = digit,
+                            baseRotation = rotations[keyIndex],
+                            phaseDelay = keyIndex * 170,
+                            onClick = { number.value += digit },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -746,6 +739,68 @@ private fun DialerPanel(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun FloatingKey(
+    digit: String,
+    baseRotation: Float,
+    phaseDelay: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val motion = rememberInfiniteTransition(label = "floating-key-$digit")
+    val rotationSwing = motion.animateFloat(
+        initialValue = -5f,
+        targetValue = 5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2100 + phaseDelay, delayMillis = phaseDelay),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "rotation-$digit"
+    )
+    val verticalDrift = motion.animateFloat(
+        initialValue = -7f,
+        targetValue = 7f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2700 + phaseDelay, delayMillis = phaseDelay / 2),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "drift-$digit"
+    )
+    val pulse = motion.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900 + phaseDelay, delayMillis = phaseDelay),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse-$digit"
+    )
+
+    Box(
+        modifier = modifier
+            .height(68.dp)
+            .graphicsLayer {
+                rotationZ = baseRotation + rotationSwing.value
+                translationY = verticalDrift.value * density
+                scaleX = pulse.value
+                scaleY = pulse.value
+            }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            digit,
+            color = if (digit == "*" || digit == "#") Color(0xFF76E8FF) else Color.White,
+            fontSize = 43.sp,
+            fontWeight = FontWeight.ExtraLight,
+            letterSpacing = 1.sp,
+            style = androidx.compose.ui.text.TextStyle(
+                shadow = Shadow(Cyan.copy(alpha = 0.95f), Offset.Zero, 22f)
+            )
+        )
     }
 }
 
