@@ -75,6 +75,7 @@ class InCallActivity : Activity() {
         currentCalls.forEachIndexed { index, call ->
             val number = call.details.handle?.schemeSpecificPart.orEmpty()
             val name = call.details.callerDisplayName?.takeIf { it.isNotBlank() }
+                ?: CallIdentityResolver(this).displayName(number)
                 ?: number.ifBlank { "Numero sconosciuto" }
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
