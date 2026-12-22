@@ -2,6 +2,7 @@ package it.sonix.app
 
 import android.Manifest
 import android.os.Bundle
+import android.content.pm.PackageManager
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -31,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -39,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import java.text.DateFormat
+import java.util.Date
 
 private val Night = Color(0xFF050A12)
 private val Cyan = Color(0xFF42D9FF)
@@ -56,6 +62,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 SonixHome(
                     contactsRepository = ContactsRepository(this),
+                    dialerRepository = DialerRepository(this),
                     onTestVoice = {
                         tts?.speak(
                             "Ciao, sono SONIX. Sono pronta.",
@@ -80,6 +87,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SonixHome(
     contactsRepository: ContactsRepository,
+    dialerRepository: DialerRepository,
     onTestVoice: () -> Unit
 ) {
     val selectedTab = remember { mutableStateOf("Home") }
@@ -88,6 +96,14 @@ private fun SonixHome(
     }
     val contacts = remember { mutableStateOf(contactsRepository.loadContacts()) }
     val searchText = remember { mutableStateOf("") }
+    val callLogPermission = remember { mutableStateOf(dialerRepository.hasCallLogPermission()) }
+    val callLog = remember { mutableStateOf(dialerRepository.recentCalls()) }
+    val callLogPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        callLogPermission.value = granted
+        callLog.value = if (granted) dialerRepository.recentCalls() else emptyList()
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -130,9 +146,11 @@ private fun SonixHome(
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(16.dp))
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab.value) {
                 "Home" -> HomePanel(onTestVoice)
+                "Telefono" -> DialerPanel(onDial = { dialerRepository.openDialer(it) })
                 "Contatti" -> ContactsPanel(
                     hasPermission = hasContactsPermission.value,
                     contacts = contacts.value,
@@ -142,10 +160,19 @@ private fun SonixHome(
                         permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
                     },
                     onRefresh = { contacts.value = contactsRepository.loadContacts() },
-                    repository = contactsRepository
+                    repository = contactsRepository,
+                    onDial = { dialerRepository.openDialer(it) }
                 )
-                "Telefono" -> PlaceholderPanel("Tastierino telefonico", "Il tastierino e le chiamate reali sono ancora da collegare.")
-                else -> PlaceholderPanel("Registro chiamate", "La cronologia reale delle chiamate è ancora da collegare.")
+                else -> CallHistoryPanel(
+                    hasPermission = callLogPermission.value,
+                    calls = callLog.value,
+                    onRequestPermission = {
+                        callLogPermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
+                    },
+                    onRefresh = { callLog.value = dialerRepository.recentCalls() },
+                    onDial = { dialerRepository.openDialer(it) }
+                )
+            }
             }
         }
     }
@@ -193,7 +220,8 @@ private fun ContactsPanel(
     onQueryChange: (String) -> Unit,
     onRequestPermission: () -> Unit,
     onRefresh: () -> Unit,
-    repository: ContactsRepository
+    repository: ContactsRepository,
+    onDial: (String) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Text("Rubrica", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
@@ -223,7 +251,113 @@ private fun ContactsPanel(
                 items(repository.search(query, contacts), key = { "${it.id}:${it.phoneNumber}" }) { contact ->
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
                         Text(contact.displayName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                        Text(contact.phoneNumber, color = Cyan, fontSize = 13.sp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(contact.phoneNumber, color = Cyan, fontSize = 13.sp)
+                            OutlinedButton(onClick = { onDial(contact.phoneNumber) }) {
+                                Text("CHIAMA", color = Cyan, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun DialerPanel(onDial: (String) -> Unit) {
+    val number = remember { mutableStateOf("") }
+    val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#")
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Tastierino", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = number.value,
+            onValueChange = { value -> number.value = value.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }.take(30) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Numero da chiamare") }
+        )
+        Spacer(Modifier.height(12.dp))
+        for (row in keys.chunked(3)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                row.forEach { key ->
+                    OutlinedButton(
+                        onClick = { number.value += key },
+                        modifier = Modifier.weight(1f).height(54.dp)
+                    ) { Text(key, color = Color.White, fontSize = 21.sp) }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(onClick = { number.value = number.value.dropLast(1) }, modifier = Modifier.weight(1f)) {
+                Text("⌫", color = Cyan, fontSize = 18.sp)
+            }
+            Button(
+                onClick = { onDial(number.value) },
+                enabled = number.value.isNotBlank(),
+                modifier = Modifier.weight(2f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF087D56))
+            ) { Text("APRI CHIAMATA", color = Color.White) }
+        }
+        Text(
+            "La chiamata viene passata al servizio telefonico Android per la conferma.",
+            color = Muted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+    }
+}
+
+@Composable
+private fun CallHistoryPanel(
+    hasPermission: Boolean,
+    calls: List<SonixCall>,
+    onRequestPermission: () -> Unit,
+    onRefresh: () -> Unit,
+    onDial: (String) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Text("Registro chiamate", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        if (!hasPermission) {
+            Text("Per leggere la cronologia serve il permesso Registro chiamate.", color = Muted, fontSize = 13.sp)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onRequestPermission) { Text("CONSENTI REGISTRO CHIAMATE") }
+        } else {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${calls.size} chiamate recenti", color = Muted, fontSize = 12.sp)
+                Button(onClick = onRefresh) { Text("AGGIORNA") }
+            }
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(calls, key = { it.id }) { call ->
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Text(call.name?.takeIf { it.isNotBlank() } ?: call.number.ifBlank { "Numero sconosciuto" },
+                            color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "${call.number} • ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(call.date))} • ${call.durationSeconds}s",
+                            color = Muted, fontSize = 11.sp
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            OutlinedButton(onClick = { onDial(call.number) }) {
+                                Text("RICHIAMA", color = Cyan, fontSize = 11.sp)
+                            }
+                        }
                     }
                 }
             }
