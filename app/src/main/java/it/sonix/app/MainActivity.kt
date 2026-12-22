@@ -445,10 +445,17 @@ private fun HomePanel(
                 ),
                 contentAlignment = Alignment.Center
             ) {
-                Text("S", color = Color(0xFF03101A), fontSize = 60.sp, fontWeight = FontWeight.Black)
+                Text("📞", color = Color(0xFF03101A), fontSize = 48.sp, fontWeight = FontWeight.Black)
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Text(
+            "Sonix",
+            color = Color.White,
+            fontSize = 27.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 3.sp
+        )
+        Spacer(Modifier.height(12.dp))
         Text("Sono pronta", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Text("Assistente locale • nessuna connessione richiesta", color = Muted, fontSize = 12.sp)
