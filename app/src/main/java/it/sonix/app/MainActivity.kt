@@ -113,11 +113,18 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
         ) {
+            voiceLoopEnabled = false
             status("Riconoscimento vocale offline non disponibile su questo dispositivo. Nessun servizio online verrà usato.")
             return
         }
         speechRecognizer?.destroy()
-        val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        val recognizer = try {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        } catch (_: Exception) {
+            voiceLoopEnabled = false
+            status("Impossibile avviare il riconoscimento vocale offline.")
+            return
+        }
         speechRecognizer = recognizer
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { status("Ti ascolto…") }
@@ -154,7 +161,14 @@ class MainActivity : ComponentActivity() {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
         }
         status("Avvio ascolto offline…")
-        recognizer.startListening(intent)
+        try {
+            recognizer.startListening(intent)
+        } catch (_: Exception) {
+            recognizer.destroy()
+            if (speechRecognizer === recognizer) speechRecognizer = null
+            voiceLoopEnabled = false
+            status("Il riconoscimento vocale offline non è riuscito ad avviarsi.")
+        }
     }
 
     private fun scheduleVoiceRestart(
