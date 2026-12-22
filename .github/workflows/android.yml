@@ -30,6 +30,8 @@ jobs:
       - name: Fetch Piper Android engine
         run: |
           git clone --recurse-submodules https://github.com/piper-tts-apps/piper-kotlin.git ../piper-kotlin
+          # Align included-build plugin versions with SONIX to avoid two AGP versions in one Gradle build.
+          sed -i 's/version "8.9.2"/version "8.13.2"/g; s/version "2.0.21"/version "2.2.21"/g' ../piper-kotlin/build.gradle.kts
           ../piper-kotlin/scripts/fetch-native-deps.sh
           ../piper-kotlin/scripts/stage-espeak-data.sh
       - name: Bundle Serena High offline voice
