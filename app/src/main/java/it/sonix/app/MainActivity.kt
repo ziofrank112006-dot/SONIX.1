@@ -412,7 +412,7 @@ private fun SonixHome(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab.value) {
                 "Home" -> HomePanel(onTestVoice, onRequestDialerRole, onStartVoice, isDefaultDialer)
-                "Telefono" -> DialerPanel(initialNumber = initialDialNumber, onDial = { dialerRepository.openDialer(it) })
+                "Telefono" -> DialerPanel(initialNumber = initialDialNumber, contacts = contacts.value, hasContactsPermission = hasContactsPermission.value, onDial = { dialerRepository.openDialer(it) })
                 "Contatti" -> ContactsPanel(
                     hasPermission = hasContactsPermission.value,
                     contacts = contacts.value,
@@ -627,23 +627,82 @@ private fun ContactsPanel(
 
 
 @Composable
-private fun DialerPanel(initialNumber: String, onDial: (String) -> Unit) {
+private fun DialerPanel(
+    initialNumber: String,
+    contacts: List<SonixContact>,
+    hasContactsPermission: Boolean,
+    onDial: (String) -> Unit
+) {
     val number = remember(initialNumber) { mutableStateOf(initialNumber) }
     val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#")
+    val letters = mapOf(
+        "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL",
+        "6" to "MNO", "7" to "PQRS", "8" to "TUV", "9" to "WXYZ"
+    )
+    fun normalized(value: String) = Normalizer.normalize(
+        value.lowercase(Locale.ROOT), Normalizer.Form.NFD
+    ).replace("\\p{Mn}+".toRegex(), "").filter { it.isLetterOrDigit() }
+    fun nameAsT9(value: String): String {
+        val map = mapOf(
+            'a' to '2', 'b' to '2', 'c' to '2', 'd' to '3', 'e' to '3', 'f' to '3',
+            'g' to '4', 'h' to '4', 'i' to '4', 'j' to '5', 'k' to '5', 'l' to '5',
+            'm' to '6', 'n' to '6', 'o' to '6', 'p' to '7', 'q' to '7', 'r' to '7',
+            's' to '7', 't' to '8', 'u' to '8', 'v' to '8', 'w' to '9', 'x' to '9',
+            'y' to '9', 'z' to '9'
+        )
+        return normalized(value).map { map[it] ?: it }.joinToString("")
+    }
+    val query = normalized(number.value)
+    val results = if (query.isBlank() || !hasContactsPermission) emptyList() else contacts.filter { contact ->
+        val name = normalized(contact.displayName)
+        val phone = normalized(contact.phoneNumber)
+        val t9 = nameAsT9(contact.displayName)
+        if (query.all { it.isDigit() }) {
+            phone.contains(query) || t9.contains(query)
+        } else {
+            name.contains(query) || phone.contains(query)
+        }
+    }.take(5)
+
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text("Tastierino", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = number.value,
-            onValueChange = { value -> number.value = value.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }.take(30) },
+            onValueChange = { value ->
+                number.value = value.filter { it.isLetterOrDigit() || it == '+' || it == '*' || it == '#' || it.isWhitespace() }.take(40)
+            },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("Numero da chiamare") }
+            label = { Text("Cerca un nome o digita un numero") }
         )
-        Spacer(Modifier.height(12.dp))
+        if (number.value.isNotBlank() && hasContactsPermission) {
+            if (results.isEmpty()) {
+                Text("Nessun contatto trovato", color = Muted, fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 4.dp))
+            } else {
+                Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    results.forEach { contact ->
+                        OutlinedButton(
+                            onClick = { number.value = contact.phoneNumber },
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(contact.displayName, color = Color.White, fontSize = 13.sp)
+                                Text(contact.phoneNumber, color = Cyan, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (!hasContactsPermission) {
+            Text("Consenti l'accesso alla rubrica dalla scheda Contatti per cercare i nomi.",
+                color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        Spacer(Modifier.height(8.dp))
         for (row in keys.chunked(3)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -653,10 +712,15 @@ private fun DialerPanel(initialNumber: String, onDial: (String) -> Unit) {
                     OutlinedButton(
                         onClick = { number.value += key },
                         modifier = Modifier.weight(1f).height(54.dp)
-                    ) { Text(key, color = Color.White, fontSize = 21.sp) }
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(key, color = Color.White, fontSize = 19.sp)
+                            if (letters[key] != null) Text(letters[key]!!, color = Cyan, fontSize = 8.sp)
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(5.dp))
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -666,17 +730,17 @@ private fun DialerPanel(initialNumber: String, onDial: (String) -> Unit) {
                 Text("⌫", color = Cyan, fontSize = 18.sp)
             }
             Button(
-                onClick = { onDial(number.value) },
-                enabled = number.value.isNotBlank(),
+                onClick = { onDial(number.value.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }) },
+                enabled = number.value.any { it.isDigit() || it == '+' || it == '*' || it == '#' },
                 modifier = Modifier.weight(2f),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF087D56))
             ) { Text("APRI CHIAMATA", color = Color.White) }
         }
         Text(
-            "La chiamata viene passata al servizio telefonico Android per la conferma.",
+            "Digita un nome oppure i numeri: i tasti 2–9 cercano anche tramite lettere.",
             color = Muted,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(top = 8.dp)
+            fontSize = 10.sp,
+            modifier = Modifier.padding(top = 6.dp)
         )
     }
 }
