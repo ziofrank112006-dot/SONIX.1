@@ -1,0 +1,14 @@
+SONIX — OFFLINE VOICE ATTRIBUTION
+
+Voice model: it_IT-serena-high
+Creator: Marco Baccarani
+Company: Committa — https://committa.it
+Source: https://huggingface.co/committa/it_IT-serena-high
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+The voice model is distributed with SONIX. The model file and its JSON configuration must remain together.
+
+Runtime: Piper Kotlin Android
+Source: https://github.com/piper-tts-apps/piper-kotlin
+License: GPL-3.0-or-later
+
+Piper native synthesis core and eSpeak NG are separate open-source components with their own license notices. Their applicable license texts and notices must accompany distributed builds.
