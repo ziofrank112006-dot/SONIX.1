@@ -72,6 +72,27 @@ class InCallActivity : Activity() {
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 36 })
             return
         }
+        val audioRoutes = SonixInCallService.supportedAudioRoutes()
+        val audioPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        if ((audioRoutes and android.telecom.CallAudioState.ROUTE_EARPIECE) != 0) {
+            audioPanel.addView(actionButton("TELEFONO") {
+                SonixInCallService.setAudioRoute(android.telecom.CallAudioState.ROUTE_EARPIECE)
+            })
+        }
+        if ((audioRoutes and android.telecom.CallAudioState.ROUTE_SPEAKER) != 0) {
+            audioPanel.addView(actionButton("VIVAVOCE") {
+                SonixInCallService.setAudioRoute(android.telecom.CallAudioState.ROUTE_SPEAKER)
+            })
+        }
+        if ((audioRoutes and android.telecom.CallAudioState.ROUTE_BLUETOOTH) != 0) {
+            audioPanel.addView(actionButton("BLUETOOTH") {
+                SonixInCallService.setAudioRoute(android.telecom.CallAudioState.ROUTE_BLUETOOTH)
+            })
+        }
+        root.addView(audioPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 14 })
         currentCalls.forEachIndexed { index, call ->
             val number = call.details.handle?.schemeSpecificPart.orEmpty()
             val name = call.details.callerDisplayName?.takeIf { it.isNotBlank() }
