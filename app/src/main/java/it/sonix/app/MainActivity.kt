@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
         }
         if (pendingCallNumber != null) {
             when {
-                command.contains("procedi") || command == "si" || command.contains("confermo") -> {
+                command.contains("procedi") || command.contains("confermo") -> {
                     val number = pendingCallNumber ?: return
                     pendingCallNumber = null
                     if (checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity() {
                         status("Concedi il permesso telefono per avviare la chiamata.")
                     }
                 }
-                command.contains("non procedere") || command.contains("annulla") || command.contains("no") -> {
+                command.contains("non procedere") || command.contains("annulla") -> {
                     pendingCallNumber = null
                     tts?.speak("Chiamata annullata.", TextToSpeech.QUEUE_FLUSH, null, "sonix_cancel")
                     status("Chiamata annullata.")
