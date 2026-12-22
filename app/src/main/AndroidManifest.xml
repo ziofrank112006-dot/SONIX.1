@@ -36,6 +36,9 @@
             android:launchMode="singleTop"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
+        <receiver
+            android:name=".CallActionReceiver"
+            android:exported="false" />
         <service
             android:name=".SonixInCallService"
             android:permission="android.permission.BIND_INCALL_SERVICE"
