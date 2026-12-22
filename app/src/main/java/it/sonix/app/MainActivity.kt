@@ -79,7 +79,17 @@ class MainActivity : ComponentActivity() {
         initialDialNumber.value = intent?.data?.schemeSpecificPart.orEmpty()
         refreshDialerRoleStatus()
         tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) tts?.language = Locale.ITALY
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.language = Locale.ITALY
+                val italianFemaleVoice = tts?.voices
+                    ?.filter { it.locale.language == "it" }
+                    ?.firstOrNull {
+                        it.name.contains("female", ignoreCase = true) ||
+                            it.name.contains("woman", ignoreCase = true) ||
+                            it.name.contains("fem", ignoreCase = true)
+                    }
+                if (italianFemaleVoice != null) tts?.voice = italianFemaleVoice
+            }
         }
         setContent {
             MaterialTheme {
