@@ -7,6 +7,7 @@ import android.app.role.RoleManager
 import android.content.Intent
 import android.telecom.TelecomManager
 import android.os.Build
+import android.provider.CallLog
 import android.speech.tts.TextToSpeech
 import android.speech.RecognizerIntent
 import android.speech.RecognitionListener
