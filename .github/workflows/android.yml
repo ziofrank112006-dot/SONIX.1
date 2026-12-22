@@ -38,6 +38,10 @@ jobs:
           curl -fL --retry 4 --retry-delay 2 "https://huggingface.co/committa/it_IT-serena-high/resolve/main/it_IT-serena-high.onnx?download=true" -o app/src/main/assets/it_IT-serena-high.onnx
           curl -fL --retry 4 --retry-delay 2 "https://huggingface.co/committa/it_IT-serena-high/resolve/main/it_IT-serena-high.onnx.json?download=true" -o app/src/main/assets/it_IT-serena-high.onnx.json
           cp -R ../piper-kotlin/third-party/espeak-ng/build/espeak-ng-data app/src/main/assets/espeak-ng-data
+          mkdir -p app/src/main/assets/THIRD_PARTY_LICENSES
+          cp ../piper-kotlin/LICENSE app/src/main/assets/THIRD_PARTY_LICENSES/PIPER-KOTLIN-GPL-3.0.txt
+          cp ../piper-kotlin/third-party/piper1-gpl/COPYING app/src/main/assets/THIRD_PARTY_LICENSES/PIPER1-GPL-3.0.txt
+          cp ../piper-kotlin/third-party/espeak-ng/COPYING app/src/main/assets/THIRD_PARTY_LICENSES/ESPEAK-NG-COPYING.txt
           test -s app/src/main/assets/it_IT-serena-high.onnx
           test -s app/src/main/assets/it_IT-serena-high.onnx.json
       - name: Set up Gradle
