@@ -3,15 +3,14 @@ package it.sonix.app
 import android.app.Activity
 import android.os.Bundle
 import android.telecom.Call
-import android.telecom.VideoProfile
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
 class InCallActivity : Activity() {
-    private lateinit var title: TextView
-    private lateinit var state: TextView
+    private lateinit var root: LinearLayout
+    private val callCallbacks = mutableMapOf<Call, Call.Callback>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,61 +22,102 @@ class InCallActivity : Activity() {
         refresh()
     }
 
+    override fun onDestroy() {
+        callCallbacks.forEach { (call, callback) -> call.unregisterCallback(callback) }
+        callCallbacks.clear()
+        super.onDestroy()
+    }
+
     private fun render() {
-        val root = LinearLayout(this).apply {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(32, 48, 32, 48)
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setPadding(28, 48, 28, 32)
             setBackgroundColor(android.graphics.Color.rgb(5, 10, 18))
         }
-        title = TextView(this).apply {
-            textSize = 26f
-            setTextColor(android.graphics.Color.WHITE)
-            gravity = Gravity.CENTER
-        }
-        state = TextView(this).apply {
-            textSize = 16f
-            setTextColor(android.graphics.Color.LTGRAY)
-            gravity = Gravity.CENTER
-        }
-        val answer = Button(this).apply {
-            text = "RISPONDI"
-            setOnClickListener {
-                SonixInCallService.activeCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
-                refresh()
-            }
-        }
-        val hangUp = Button(this).apply {
-            text = "TERMINA / RIFIUTA"
-            setOnClickListener {
-                SonixInCallService.activeCall?.disconnect()
-                finish()
-            }
-        }
-        root.addView(title, LinearLayout.LayoutParams(-1, -2))
-        root.addView(state, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 24 })
-        root.addView(answer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 48 })
-        root.addView(hangUp, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 16 })
         setContentView(root)
         refresh()
     }
 
     private fun refresh() {
-        val call = SonixInCallService.activeCall ?: run {
-            title.text = "SONIX"
-            state.text = "Nessuna chiamata attiva"
+        if (!::root.isInitialized) return
+        val currentCalls = SonixInCallService.calls
+        currentCalls.forEach { call ->
+            if (!callCallbacks.containsKey(call)) {
+                val callback = object : Call.Callback() {
+                    override fun onStateChanged(call: Call, state: Int) = runOnUiThread { refresh() }
+                    override fun onDetailsChanged(call: Call, details: Call.Details) = runOnUiThread { refresh() }
+                }
+                callCallbacks[call] = callback
+                call.registerCallback(callback)
+            }
+        }
+        callCallbacks.keys.filter { it !in currentCalls }.toList().forEach { call ->
+            call.unregisterCallback(callCallbacks.remove(call))
+        }
+        root.removeAllViews()
+        val header = TextView(this).apply {
+            text = "SONIX • CHIAMATE"
+            textSize = 23f
+            setTextColor(android.graphics.Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        root.addView(header, LinearLayout.LayoutParams(-1, -2))
+        if (currentCalls.isEmpty()) {
+            root.addView(TextView(this).apply {
+                text = "Nessuna chiamata attiva"
+                textSize = 16f
+                setTextColor(android.graphics.Color.LTGRAY)
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 36 })
             return
         }
-        val number = call.details.handle?.schemeSpecificPart.orEmpty()
-        title.text = call.details.callerDisplayName?.takeIf { it.isNotBlank() }
-            ?: number.ifBlank { "Numero sconosciuto" }
-        state.text = when (call.state) {
-            Call.STATE_RINGING -> "Chiamata in arrivo"
-            Call.STATE_DIALING -> "Chiamata in uscita"
-            Call.STATE_ACTIVE -> "Chiamata in corso"
-            Call.STATE_HOLDING -> "Chiamata in attesa"
-            Call.STATE_DISCONNECTED -> "Chiamata terminata"
-            else -> "Connessione…"
+        currentCalls.forEachIndexed { index, call ->
+            val number = call.details.handle?.schemeSpecificPart.orEmpty()
+            val name = call.details.callerDisplayName?.takeIf { it.isNotBlank() }
+                ?: number.ifBlank { "Numero sconosciuto" }
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(18, 18, 18, 18)
+                setBackgroundColor(android.graphics.Color.rgb(15, 31, 45))
+            }
+            val title = TextView(this).apply {
+                text = name
+                textSize = 21f
+                setTextColor(android.graphics.Color.WHITE)
+            }
+            val status = TextView(this).apply {
+                text = when (call.state) {
+                    Call.STATE_RINGING -> if (index > 0) "Seconda chiamata in arrivo" else "Chiamata in arrivo"
+                    Call.STATE_DIALING -> "Chiamata in uscita"
+                    Call.STATE_ACTIVE -> "Chiamata in corso"
+                    Call.STATE_HOLDING -> "In attesa"
+                    Call.STATE_DISCONNECTED -> "Terminata"
+                    else -> "Connessione…"
+                }
+                textSize = 14f
+                setTextColor(android.graphics.Color.LTGRAY)
+            }
+            card.addView(title)
+            card.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
+            if (call.state == Call.STATE_RINGING) {
+                card.addView(actionButton("RISPONDI") { SonixInCallService.answer(call); refresh() })
+                card.addView(actionButton("RIFIUTA") { SonixInCallService.reject(call); refresh() })
+            } else {
+                if (call.state == Call.STATE_ACTIVE) {
+                    card.addView(actionButton("METTI IN ATTESA") { SonixInCallService.hold(call); refresh() })
+                } else if (call.state == Call.STATE_HOLDING) {
+                    card.addView(actionButton("RIPRENDI") { SonixInCallService.unhold(call); refresh() })
+                }
+                card.addView(actionButton("TERMINA CHIAMATA") { SonixInCallService.disconnect(call); refresh() })
+            }
+            root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 18 })
         }
     }
+
+    private fun actionButton(label: String, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            setOnClickListener { action() }
+        }
 }
