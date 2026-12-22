@@ -1,0 +1,21 @@
+package it.sonix.app
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.telecom.Call
+
+class CallActionReceiver : BroadcastReceiver() {
+    companion object {
+        const val ACTION_ANSWER = "it.sonix.app.action.ANSWER_CALL"
+        const val ACTION_REJECT = "it.sonix.app.action.REJECT_CALL"
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val ringing = SonixInCallService.calls.firstOrNull { it.state == Call.STATE_RINGING } ?: return
+        when (intent.action) {
+            ACTION_ANSWER -> SonixInCallService.answer(ringing)
+            ACTION_REJECT -> SonixInCallService.reject(ringing)
+        }
+    }
+}
