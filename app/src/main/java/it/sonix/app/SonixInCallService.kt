@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import android.telecom.Call
+import android.telecom.CallAudioState
 import android.telecom.InCallService
 import androidx.core.app.NotificationCompat
 import java.util.concurrent.CopyOnWriteArrayList
@@ -21,12 +22,30 @@ class SonixInCallService : InCallService() {
 
         const val CHANNEL_ID = "sonix_calls"
         const val NOTIFICATION_ID = 7301
+        @Volatile private var serviceInstance: SonixInCallService? = null
+
+        fun setAudioRoute(route: Int) {
+            serviceInstance?.setAudioRoute(route)
+        }
+
+        fun supportedAudioRoutes(): Int =
+            serviceInstance?.callAudioState?.supportedRouteMask ?: CallAudioState.ROUTE_EARPIECE
 
         fun answer(call: Call) = call.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
         fun reject(call: Call) = call.reject(false, null)
         fun disconnect(call: Call) = call.disconnect()
         fun hold(call: Call) = call.hold()
         fun unhold(call: Call) = call.unhold()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        serviceInstance = this
+    }
+
+    override fun onDestroy() {
+        if (serviceInstance === this) serviceInstance = null
+        super.onDestroy()
     }
 
     private val callback = object : Call.Callback() {
