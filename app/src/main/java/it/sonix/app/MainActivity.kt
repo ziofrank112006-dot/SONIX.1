@@ -2,6 +2,8 @@ package it.sonix.app
 
 import android.Manifest
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.content.pm.PackageManager
 import android.app.role.RoleManager
 import android.content.Intent
@@ -67,6 +69,9 @@ class MainActivity : ComponentActivity() {
     private val initialDialNumber = mutableStateOf("")
     private var speechRecognizer: SpeechRecognizer? = null
     private var pendingCallNumber: String? = null
+    private var voiceLoopEnabled = false
+    private val voiceHandler = Handler(Looper.getMainLooper())
+    private var voiceStatusCallback: ((String) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,6 +108,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startOfflineVoice(repository: ContactsRepository, status: (String) -> Unit) {
+        voiceLoopEnabled = true
+        voiceStatusCallback = status
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
         ) {
@@ -119,15 +126,22 @@ class MainActivity : ComponentActivity() {
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { status("Elaboro il comando…") }
             override fun onError(error: Int) {
-                status("Non ho riconosciuto il comando. Premi il microfono e riprova.")
                 recognizer.destroy()
                 if (speechRecognizer === recognizer) speechRecognizer = null
+                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    voiceLoopEnabled = false
+                    status("Permesso microfono non disponibile.")
+                } else {
+                    status("Ti ascolto. Ripeti il comando.")
+                    scheduleVoiceRestart(repository, status, 650L)
+                }
             }
             override fun onResults(results: Bundle?) {
                 val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                 recognizer.destroy()
                 if (speechRecognizer === recognizer) speechRecognizer = null
                 handleVoiceCommand(spoken, repository, status)
+                scheduleVoiceRestart(repository, status, 1800L)
             }
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -141,6 +155,39 @@ class MainActivity : ComponentActivity() {
         }
         status("Avvio ascolto offline…")
         recognizer.startListening(intent)
+    }
+
+    private fun scheduleVoiceRestart(
+        repository: ContactsRepository,
+        status: (String) -> Unit,
+        delayMillis: Long
+    ) {
+        voiceHandler.removeCallbacksAndMessages(null)
+        voiceHandler.postDelayed({
+            if (voiceLoopEnabled && !isFinishing &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                speechRecognizer == null
+            ) {
+                startOfflineVoice(repository, status)
+            }
+        }, delayMillis)
+    }
+
+    override fun onPause() {
+        voiceHandler.removeCallbacksAndMessages(null)
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (voiceLoopEnabled && speechRecognizer == null) {
+            val callback = voiceStatusCallback
+            if (callback != null) {
+                scheduleVoiceRestart(ContactsRepository(this), callback, 500L)
+            }
+        }
     }
 
     private fun handleVoiceCommand(spoken: String, repository: ContactsRepository, status: (String) -> Unit) {
@@ -245,6 +292,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        voiceLoopEnabled = false
+        voiceHandler.removeCallbacksAndMessages(null)
         speechRecognizer?.destroy()
         speechRecognizer = null
         tts?.stop()
