@@ -441,6 +441,7 @@ private fun SonixHome(
                     onDial = { dialerRepository.openDialer(it) }
                 )
                 else -> CallHistoryPanel(
+                    dialerRepository = dialerRepository,
                     hasPermission = callLogPermission.value,
                     calls = callLog.value,
                     onRequestPermission = {
@@ -806,6 +807,7 @@ private fun FloatingKey(
 
 @Composable
 private fun CallHistoryPanel(
+    dialerRepository: DialerRepository,
     hasPermission: Boolean,
     calls: List<SonixCall>,
     onRequestPermission: () -> Unit,
