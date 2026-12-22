@@ -92,7 +92,7 @@ class SonixInCallService : InCallService() {
             this, 1, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle(if (incoming) "Chiamata in arrivo" else "SONIX • Chiamata")
             .setContentText(if (liveCalls.size > 1) "$displayName • seconda chiamata" else displayName)
@@ -103,8 +103,21 @@ class SonixInCallService : InCallService() {
             .setAutoCancel(false)
             .setContentIntent(pending)
             .setFullScreenIntent(pending, incoming)
-            .build()
-        manager.notify(NOTIFICATION_ID, notification)
+        if (incoming) {
+            val answer = PendingIntent.getBroadcast(
+                this, 2,
+                Intent(this, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_ANSWER),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val reject = PendingIntent.getBroadcast(
+                this, 3,
+                Intent(this, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_REJECT),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(android.R.drawable.sym_action_call, "Rispondi", answer)
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Rifiuta", reject)
+        }
+        manager.notify(NOTIFICATION_ID, builder.build())
     }
 
     private fun createChannel() {
