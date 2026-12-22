@@ -3,6 +3,10 @@ package it.sonix.app
 import android.Manifest
 import android.os.Bundle
 import android.content.pm.PackageManager
+import android.app.role.RoleManager
+import android.content.Intent
+import android.telecom.TelecomManager
+import android.os.Build
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -63,6 +67,7 @@ class MainActivity : ComponentActivity() {
                 SonixHome(
                     contactsRepository = ContactsRepository(this),
                     dialerRepository = DialerRepository(this),
+                    onRequestDialerRole = { requestDefaultDialerRole() },
                     onTestVoice = {
                         tts?.speak(
                             "Ciao, sono SONIX. Sono pronta.",
@@ -73,6 +78,22 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+
+    private fun requestDefaultDialerRole() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = getSystemService(RoleManager::class.java)
+            if (roleManager.isRoleAvailable(RoleManager.ROLE_DIALER) &&
+                !roleManager.isRoleHeld(RoleManager.ROLE_DIALER)
+            ) {
+                startActivityForResult(roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER), 740)
+            }
+        } else {
+            val intent = Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).apply {
+                putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, packageName)
+            }
+            startActivityForResult(intent, 740)
         }
     }
 
@@ -88,6 +109,7 @@ class MainActivity : ComponentActivity() {
 private fun SonixHome(
     contactsRepository: ContactsRepository,
     dialerRepository: DialerRepository,
+    onRequestDialerRole: () -> Unit,
     onTestVoice: () -> Unit
 ) {
     val selectedTab = remember { mutableStateOf("Home") }
@@ -149,7 +171,7 @@ private fun SonixHome(
             Spacer(Modifier.height(16.dp))
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab.value) {
-                "Home" -> HomePanel(onTestVoice)
+                "Home" -> HomePanel(onTestVoice, onRequestDialerRole)
                 "Telefono" -> DialerPanel(onDial = { dialerRepository.openDialer(it) })
                 "Contatti" -> ContactsPanel(
                     hasPermission = hasContactsPermission.value,
@@ -179,7 +201,7 @@ private fun SonixHome(
 }
 
 @Composable
-private fun HomePanel(onTestVoice: () -> Unit) {
+private fun HomePanel(onTestVoice: () -> Unit, onRequestDialerRole: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(20.dp))
         Box(
@@ -209,6 +231,10 @@ private fun HomePanel(onTestVoice: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D789A)),
             shape = RoundedCornerShape(18.dp)
         ) { Text("PROVA VOCE", color = Color.White, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onRequestDialerRole) {
+            Text("IMPOSTA SONIX COME APP TELEFONO", color = Cyan, fontSize = 11.sp)
+        }
     }
 }
 
