@@ -112,6 +112,11 @@ class InCallActivity : Activity() {
                 textSize = 21f
                 setTextColor(android.graphics.Color.WHITE)
             }
+            val numberLabel = TextView(this).apply {
+                text = number.takeIf { it.isNotBlank() } ?: "Numero non disponibile"
+                textSize = 15f
+                setTextColor(android.graphics.Color.rgb(90, 205, 235))
+            }
             val status = TextView(this).apply {
                 text = when (call.state) {
                     Call.STATE_RINGING -> if (index > 0) "Seconda chiamata in arrivo" else "Chiamata in arrivo"
@@ -125,6 +130,7 @@ class InCallActivity : Activity() {
                 setTextColor(android.graphics.Color.LTGRAY)
             }
             card.addView(title)
+            card.addView(numberLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4 })
             card.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
             if (call.state == Call.STATE_RINGING) {
                 card.addView(actionButton("RISPONDI") { SonixInCallService.answer(call); refresh() })
