@@ -61,11 +61,13 @@ private val Muted = Color(0xFF91A9B8)
 
 class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
+    private val initialDialNumber = mutableStateOf("")
     private var speechRecognizer: SpeechRecognizer? = null
     private var pendingCallNumber: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        initialDialNumber.value = intent?.data?.schemeSpecificPart.orEmpty()
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) tts?.language = Locale.ITALY
         }
@@ -75,6 +77,7 @@ class MainActivity : ComponentActivity() {
                     contactsRepository = ContactsRepository(this),
                     dialerRepository = DialerRepository(this),
                     favoritesRepository = FavoritesRepository(this),
+                    initialDialNumber = initialDialNumber.value,
                     onRequestDialerRole = { requestDefaultDialerRole() },
                     onStartVoice = { status -> startOfflineVoice(ContactsRepository(this), status) },
                     onTestVoice = {
@@ -88,6 +91,12 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        initialDialNumber.value = intent.data?.schemeSpecificPart.orEmpty()
     }
 
     private fun startOfflineVoice(repository: ContactsRepository, status: (String) -> Unit) {
@@ -247,6 +256,7 @@ private fun SonixHome(
     contactsRepository: ContactsRepository,
     dialerRepository: DialerRepository,
     favoritesRepository: FavoritesRepository,
+    initialDialNumber: String,
     onRequestDialerRole: () -> Unit,
     onStartVoice: ((String) -> Unit) -> Unit,
     onTestVoice: () -> Unit
@@ -312,7 +322,7 @@ private fun SonixHome(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab.value) {
                 "Home" -> HomePanel(onTestVoice, onRequestDialerRole, onStartVoice)
-                "Telefono" -> DialerPanel(onDial = { dialerRepository.openDialer(it) })
+                "Telefono" -> DialerPanel(initialNumber = initialDialNumber, onDial = { dialerRepository.openDialer(it) })
                 "Contatti" -> ContactsPanel(
                     hasPermission = hasContactsPermission.value,
                     contacts = contacts.value,
@@ -488,8 +498,8 @@ private fun ContactsPanel(
 
 
 @Composable
-private fun DialerPanel(onDial: (String) -> Unit) {
-    val number = remember { mutableStateOf("") }
+private fun DialerPanel(initialNumber: String, onDial: (String) -> Unit) {
+    val number = remember(initialNumber) { mutableStateOf(initialNumber) }
     val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#")
     Column(
         modifier = Modifier.fillMaxSize(),
