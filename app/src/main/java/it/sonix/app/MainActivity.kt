@@ -67,6 +67,7 @@ private val Muted = Color(0xFF91A9B8)
 class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
     private val initialDialNumber = mutableStateOf("")
+    private val isDefaultDialer = mutableStateOf(false)
     private var speechRecognizer: SpeechRecognizer? = null
     private var pendingCallNumber: String? = null
     private var voiceLoopEnabled = false
@@ -76,6 +77,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         initialDialNumber.value = intent?.data?.schemeSpecificPart.orEmpty()
+        refreshDialerRoleStatus()
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) tts?.language = Locale.ITALY
         }
@@ -86,6 +88,7 @@ class MainActivity : ComponentActivity() {
                     dialerRepository = DialerRepository(this),
                     favoritesRepository = FavoritesRepository(this),
                     initialDialNumber = initialDialNumber.value,
+                    isDefaultDialer = isDefaultDialer.value,
                     onRequestDialerRole = { requestDefaultDialerRole() },
                     onStartVoice = { status -> startOfflineVoice(ContactsRepository(this), status) },
                     onTestVoice = {
@@ -196,6 +199,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshDialerRoleStatus()
         if (voiceLoopEnabled && speechRecognizer == null) {
             val callback = voiceStatusCallback
             if (callback != null) {
@@ -289,14 +293,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun refreshDialerRoleStatus() {
+        isDefaultDialer.value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)
+        } else {
+            getSystemService(TelecomManager::class.java).defaultDialerPackage == packageName
+        }
+    }
+
     private fun requestDefaultDialerRole() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = getSystemService(RoleManager::class.java)
-            if (roleManager.isRoleAvailable(RoleManager.ROLE_DIALER) &&
-                !roleManager.isRoleHeld(RoleManager.ROLE_DIALER)
-            ) {
-                startActivityForResult(roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER), 740)
+            if (!roleManager.isRoleAvailable(RoleManager.ROLE_DIALER)) return
+            if (roleManager.isRoleHeld(RoleManager.ROLE_DIALER)) {
+                refreshDialerRoleStatus()
+                return
             }
+            startActivityForResult(roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER), 740)
         } else {
             val intent = Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).apply {
                 putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, packageName)
@@ -323,6 +336,7 @@ private fun SonixHome(
     dialerRepository: DialerRepository,
     favoritesRepository: FavoritesRepository,
     initialDialNumber: String,
+    isDefaultDialer: Boolean,
     onRequestDialerRole: () -> Unit,
     onStartVoice: ((String) -> Unit) -> Unit,
     onTestVoice: () -> Unit
@@ -387,7 +401,7 @@ private fun SonixHome(
             Spacer(Modifier.height(16.dp))
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab.value) {
-                "Home" -> HomePanel(onTestVoice, onRequestDialerRole, onStartVoice)
+                "Home" -> HomePanel(onTestVoice, onRequestDialerRole, onStartVoice, isDefaultDialer)
                 "Telefono" -> DialerPanel(initialNumber = initialDialNumber, onDial = { dialerRepository.openDialer(it) })
                 "Contatti" -> ContactsPanel(
                     hasPermission = hasContactsPermission.value,
@@ -424,7 +438,8 @@ private fun SonixHome(
 private fun HomePanel(
     onTestVoice: () -> Unit,
     onRequestDialerRole: () -> Unit,
-    onStartVoice: ((String) -> Unit) -> Unit
+    onStartVoice: ((String) -> Unit) -> Unit,
+    isDefaultDialer: Boolean
 ) {
     val voiceStatus = remember { mutableStateOf("Assistente vocale offline pronto") }
     val context = LocalContext.current
@@ -502,8 +517,14 @@ private fun HomePanel(
             shape = RoundedCornerShape(18.dp)
         ) { Text("PROVA VOCE", color = Color.White, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = onRequestDialerRole) {
-            Text("IMPOSTA SONIX COME APP TELEFONO", color = Cyan, fontSize = 11.sp)
+        Text(
+            if (isDefaultDialer) "SONIX È L’APP TELEFONO PREDEFINITA" else "SONIX NON È ANCORA L’APP TELEFONO PREDEFINITA",
+            color = if (isDefaultDialer) Color(0xFF66E6A3) else Muted,
+            fontSize = 11.sp
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(onClick = onRequestDialerRole, enabled = !isDefaultDialer) {
+            Text(if (isDefaultDialer) "APP TELEFONO ATTIVA" else "IMPOSTA SONIX COME APP TELEFONO", color = Cyan, fontSize = 11.sp)
         }
     }
 }
