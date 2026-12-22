@@ -95,7 +95,10 @@ class SonixInCallService : InCallService() {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle(if (incoming) "Chiamata in arrivo" else "SONIX • Chiamata")
-            .setContentText(if (liveCalls.size > 1) "$displayName • seconda chiamata" else displayName)
+            .setContentText(
+                listOf(displayName, number).filter { it.isNotBlank() }.distinct().joinToString(" • ") +
+                    if (liveCalls.size > 1) " • seconda chiamata" else ""
+            )
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
