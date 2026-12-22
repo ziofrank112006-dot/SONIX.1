@@ -36,6 +36,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("dev.ihorshevchuk.piper:piper-engine")
+    implementation("dev.ihorshevchuk.piper:piper-utils")
     implementation("dev.ihorshevchuk.piper:piper-player")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
