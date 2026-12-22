@@ -840,6 +840,14 @@ private fun CallHistoryPanel(
                             "$callType • ${call.number} • ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(call.date))} • ${call.durationSeconds}s",
                             color = Muted, fontSize = 11.sp
                         )
+                        dialerRepository.suspiciousLabel(call, calls)?.let { warning ->
+                            Text(
+                                "⚠ $warning",
+                                color = Color(0xFFFFC46B),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             OutlinedButton(onClick = { onDial(call.number) }) {
                                 Text("RICHIAMA", color = Cyan, fontSize = 11.sp)
