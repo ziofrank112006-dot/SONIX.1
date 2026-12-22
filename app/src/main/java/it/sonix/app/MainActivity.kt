@@ -8,6 +8,10 @@ import android.content.Intent
 import android.telecom.TelecomManager
 import android.os.Build
 import android.speech.tts.TextToSpeech
+import android.speech.RecognizerIntent
+import android.speech.RecognitionListener
+import android.speech.SpeechRecognizer
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -49,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import java.text.DateFormat
 import java.util.Date
+import java.text.Normalizer
 
 private val Night = Color(0xFF050A12)
 private val Cyan = Color(0xFF42D9FF)
@@ -56,6 +61,8 @@ private val Muted = Color(0xFF91A9B8)
 
 class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var pendingCallNumber: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,6 +76,7 @@ class MainActivity : ComponentActivity() {
                     dialerRepository = DialerRepository(this),
                     favoritesRepository = FavoritesRepository(this),
                     onRequestDialerRole = { requestDefaultDialerRole() },
+                    onStartVoice = { status -> startOfflineVoice(ContactsRepository(this), status) },
                     onTestVoice = {
                         tts?.speak(
                             "Ciao, sono SONIX. Sono pronta.",
@@ -78,6 +86,132 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 )
+            }
+        }
+    }
+
+    private fun startOfflineVoice(repository: ContactsRepository, status: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+        ) {
+            status("Riconoscimento vocale offline non disponibile su questo dispositivo. Nessun servizio online verrà usato.")
+            return
+        }
+        speechRecognizer?.destroy()
+        val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        speechRecognizer = recognizer
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { status("Ti ascolto…") }
+            override fun onBeginningOfSpeech() { status("Sto ascoltando…") }
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { status("Elaboro il comando…") }
+            override fun onError(error: Int) {
+                status("Non ho riconosciuto il comando. Premi il microfono e riprova.")
+                recognizer.destroy()
+                if (speechRecognizer === recognizer) speechRecognizer = null
+            }
+            override fun onResults(results: Bundle?) {
+                val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                recognizer.destroy()
+                if (speechRecognizer === recognizer) speechRecognizer = null
+                handleVoiceCommand(spoken, repository, status)
+            }
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        }
+        status("Avvio ascolto offline…")
+        recognizer.startListening(intent)
+    }
+
+    private fun handleVoiceCommand(spoken: String, repository: ContactsRepository, status: (String) -> Unit) {
+        val command = normalizeVoice(spoken)
+        if (command.isBlank()) {
+            status("Non ho capito. Premi il microfono e riprova.")
+            return
+        }
+        if (pendingCallNumber != null) {
+            when {
+                command.contains("procedi") || command == "si" || command.contains("confermo") -> {
+                    val number = pendingCallNumber ?: return
+                    pendingCallNumber = null
+                    if (checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+                        placeConfirmedCall(number, status)
+                    } else {
+                        pendingCallNumber = number
+                        requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 741)
+                        status("Concedi il permesso telefono per avviare la chiamata.")
+                    }
+                }
+                command.contains("non procedere") || command.contains("annulla") || command.contains("no") -> {
+                    pendingCallNumber = null
+                    tts?.speak("Chiamata annullata.", TextToSpeech.QUEUE_FLUSH, null, "sonix_cancel")
+                    status("Chiamata annullata.")
+                }
+                else -> status("Per confermare dì procedi. Per annullare dì non procedere.")
+            }
+            return
+        }
+        val target = command
+            .removePrefix("per favore ")
+            .removePrefix("chiama ")
+            .removePrefix("telefona a ")
+            .removePrefix("chiama il numero ")
+            .trim()
+        if (target == command) {
+            status("Comando non riconosciuto. Prova: chiama seguito dal nome.")
+            return
+        }
+        val contacts = repository.search(target)
+        val match = contacts.firstOrNull { normalizeVoice(it.displayName) == target }
+            ?: contacts.firstOrNull { normalizeVoice(it.displayName).startsWith(target) }
+        val number = if (target.any { it.isDigit() } && target.all { it.isDigit() || it == '+' || it == ' ' }) {
+            target.filter { it.isDigit() || it == '+' }
+        } else {
+            match?.phoneNumber
+        }
+        if (number.isNullOrBlank()) {
+            status(if (contacts.size > 1) "Ho trovato più contatti. Pronuncia nome e cognome." else "Contatto non trovato nella rubrica.")
+            return
+        }
+        pendingCallNumber = number
+        val who = match?.displayName ?: number
+        tts?.speak("Vuoi chiamare $who? Di' procedi oppure non procedere.", TextToSpeech.QUEUE_FLUSH, null, "sonix_confirm")
+        status("Conferma: premi il microfono e dì «procedi» oppure «non procedere».")
+    }
+
+    private fun normalizeVoice(value: String): String =
+        Normalizer.normalize(value.lowercase(Locale.ITALY), Normalizer.Form.NFD)
+            .replace("\\p{Mn}+".toRegex(), "")
+            .replace(Regex("[^a-z0-9+ ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun placeConfirmedCall(number: String, status: (String) -> Unit) {
+        try {
+            startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
+            status("Chiamata avviata.")
+        } catch (_: SecurityException) {
+            status("Permesso chiamate non disponibile.")
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 741) {
+            val number = pendingCallNumber
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && number != null) {
+                pendingCallNumber = null
+                placeConfirmedCall(number) {}
+            } else {
+                pendingCallNumber = null
             }
         }
     }
@@ -99,6 +233,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        speechRecognizer?.destroy()
+        speechRecognizer = null
         tts?.stop()
         tts?.shutdown()
         tts = null
@@ -112,6 +248,7 @@ private fun SonixHome(
     dialerRepository: DialerRepository,
     favoritesRepository: FavoritesRepository,
     onRequestDialerRole: () -> Unit,
+    onStartVoice: ((String) -> Unit) -> Unit,
     onTestVoice: () -> Unit
 ) {
     val selectedTab = remember { mutableStateOf("Home") }
@@ -174,7 +311,7 @@ private fun SonixHome(
             Spacer(Modifier.height(16.dp))
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab.value) {
-                "Home" -> HomePanel(onTestVoice, onRequestDialerRole)
+                "Home" -> HomePanel(onTestVoice, onRequestDialerRole, onStartVoice)
                 "Telefono" -> DialerPanel(onDial = { dialerRepository.openDialer(it) })
                 "Contatti" -> ContactsPanel(
                     hasPermission = hasContactsPermission.value,
@@ -208,7 +345,18 @@ private fun SonixHome(
 }
 
 @Composable
-private fun HomePanel(onTestVoice: () -> Unit, onRequestDialerRole: () -> Unit) {
+private fun HomePanel(
+    onTestVoice: () -> Unit,
+    onRequestDialerRole: () -> Unit,
+    onStartVoice: ((String) -> Unit) -> Unit
+) {
+    val voiceStatus = remember { mutableStateOf("Assistente vocale offline pronto") }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) onStartVoice { voiceStatus.value = it }
+        else voiceStatus.value = "Permesso microfono negato."
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(20.dp))
         Box(
@@ -232,7 +380,14 @@ private fun HomePanel(onTestVoice: () -> Unit, onRequestDialerRole: () -> Unit) 
         Text("Sono pronta", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Text("Assistente locale • nessuna connessione richiesta", color = Muted, fontSize = 12.sp)
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(18.dp))
+        Button(
+            onClick = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF12516B)),
+            shape = RoundedCornerShape(18.dp)
+        ) { Text("🎙 PARLA CON SONIX", color = Color.White, fontWeight = FontWeight.Bold) }
+        Text(voiceStatus.value, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(14.dp))
         Button(
             onClick = onTestVoice,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D789A)),
