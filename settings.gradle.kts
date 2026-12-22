@@ -16,3 +16,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "SONIX"
 include(":app")
+
+// Piper is built from source in CI so SONIX can synthesize speech fully offline.
+includeBuild("../piper-kotlin")
