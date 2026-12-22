@@ -10,7 +10,6 @@ import android.content.Intent
 import android.telecom.TelecomManager
 import android.os.Build
 import android.provider.CallLog
-import android.speech.tts.TextToSpeech
 import android.speech.RecognizerIntent
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
@@ -67,6 +66,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import java.io.File
+import java.util.concurrent.Executors
+import dev.ihorshevchuk.piper.engine.PiperCreateOptions
+import dev.ihorshevchuk.piper.engine.PiperEngine
+import dev.ihorshevchuk.piper.player.PiperPlayer
 import java.text.DateFormat
 import java.util.Date
 import java.text.Normalizer
@@ -76,7 +80,9 @@ private val Cyan = Color(0xFF42D9FF)
 private val Muted = Color(0xFF91A9B8)
 
 class MainActivity : ComponentActivity() {
-    private var tts: TextToSpeech? = null
+    private val voiceExecutor = Executors.newSingleThreadExecutor()
+    private val piperPlayer = PiperPlayer()
+    @Volatile private var piperEngine: PiperEngine? = null
     private val initialDialNumber = mutableStateOf("")
     private val isDefaultDialer = mutableStateOf(false)
     private var speechRecognizer: SpeechRecognizer? = null
@@ -89,19 +95,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         initialDialNumber.value = intent?.data?.schemeSpecificPart.orEmpty()
         refreshDialerRoleStatus()
-        tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale.ITALY
-                val italianFemaleVoice = tts?.voices
-                    ?.filter { it.locale.language == "it" }
-                    ?.firstOrNull {
-                        it.name.contains("female", ignoreCase = true) ||
-                            it.name.contains("woman", ignoreCase = true) ||
-                            it.name.contains("fem", ignoreCase = true)
-                    }
-                if (italianFemaleVoice != null) tts?.voice = italianFemaleVoice
-            }
-        }
         setContent {
             MaterialTheme {
                 SonixHome(
@@ -112,14 +105,7 @@ class MainActivity : ComponentActivity() {
                     isDefaultDialer = isDefaultDialer.value,
                     onRequestDialerRole = { requestDefaultDialerRole() },
                     onStartVoice = { status -> startOfflineVoice(ContactsRepository(this), status) },
-                    onTestVoice = {
-                        tts?.speak(
-                            "Ciao, sono SONIX. Sono pronta.",
-                            TextToSpeech.QUEUE_FLUSH,
-                            null,
-                            "sonix_voice_test"
-                        )
-                    }
+                    onTestVoice = { speakOffline("Ciao, sono SONIX. Sono pronta. Come posso aiutarti?") }
                 )
             }
         }
@@ -129,6 +115,39 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         initialDialNumber.value = intent.data?.schemeSpecificPart.orEmpty()
+    }
+
+    /** Serena High is packaged with SONIX and synthesized locally by Piper. */
+    private fun speakOffline(text: String) {
+        voiceExecutor.execute {
+            try {
+                val engine = piperEngine ?: run {
+                    val voiceDir = File(filesDir, "sonix-voice").apply { mkdirs() }
+                    val model = File(voiceDir, "it_IT-serena-high.onnx")
+                    val config = File(voiceDir, "it_IT-serena-high.onnx.json")
+                    if (!model.isFile || model.length() < 1_000_000L) copyAssetFile("it_IT-serena-high.onnx", model)
+                    if (!config.isFile || config.length() < 100L) copyAssetFile("it_IT-serena-high.onnx.json", config)
+                    val espeak = File(filesDir, "espeak-ng-data")
+                    if (!File(espeak, "lang").isDirectory || !File(espeak, "voices").isDirectory) copyAssetDirectory("espeak-ng-data", espeak)
+                    PiperEngine(PiperCreateOptions(modelPath = model.absolutePath, configPath = config.absolutePath, espeakDataPath = espeak.absolutePath), appFilesDir = filesDir).also { piperEngine = it }
+                }
+                piperPlayer.play(engine, text)
+            } catch (error: Exception) {
+                android.util.Log.e("SONIX-VOICE", "Serena offline speech failed", error)
+            }
+        }
+    }
+
+    private fun copyAssetFile(assetPath: String, destination: File) {
+        destination.parentFile?.mkdirs()
+        assets.open(assetPath).use { input -> destination.outputStream().use { output -> input.copyTo(output) } }
+    }
+
+    private fun copyAssetDirectory(assetPath: String, destination: File) {
+        destination.mkdirs()
+        val children = assets.list(assetPath).orEmpty()
+        if (children.isEmpty()) copyAssetFile(assetPath, destination)
+        else children.forEach { child -> copyAssetDirectory("$assetPath/$child", File(destination, child)) }
     }
 
     private fun startOfflineVoice(repository: ContactsRepository, status: (String) -> Unit) {
@@ -250,7 +269,7 @@ class MainActivity : ComponentActivity() {
                 }
                 command.contains("non procedere") || command.contains("annulla") -> {
                     pendingCallNumber = null
-                    tts?.speak("Chiamata annullata.", TextToSpeech.QUEUE_FLUSH, null, "sonix_cancel")
+                    speakOffline("Chiamata annullata.")
                     status("Chiamata annullata.")
                 }
                 else -> status("Per confermare dì procedi. Per annullare dì non procedere.")
@@ -281,7 +300,7 @@ class MainActivity : ComponentActivity() {
         }
         pendingCallNumber = number
         val who = match?.displayName ?: number
-        tts?.speak("Vuoi chiamare $who? Di' procedi oppure non procedere.", TextToSpeech.QUEUE_FLUSH, null, "sonix_confirm")
+        speakOffline("Vuoi chiamare $who? Di procedi oppure non procedere.")
         status("Conferma: premi il microfono e dì «procedi» oppure «non procedere».")
     }
 
@@ -344,9 +363,10 @@ class MainActivity : ComponentActivity() {
         voiceHandler.removeCallbacksAndMessages(null)
         speechRecognizer?.destroy()
         speechRecognizer = null
-        tts?.stop()
-        tts?.shutdown()
-        tts = null
+        piperPlayer.stop()
+        piperEngine?.close()
+        piperEngine = null
+        voiceExecutor.shutdownNow()
         super.onDestroy()
     }
 }
