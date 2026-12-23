@@ -80,6 +80,55 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         speakAnnouncement(announcement, "sonix-message-$now")
     }
 
+
+    /** Annuncia mittente e chiamate con la voce Piper Serena High inclusa nell'app. */
+    private fun speakAnnouncement(text: String, utteranceId: String) {
+        speechExecutor.execute {
+            try {
+                val engine = piperEngine ?: run {
+                    val voiceDir = File(filesDir, "sonix-voice").apply { mkdirs() }
+                    val model = File(voiceDir, "it_IT-serena-high.onnx")
+                    val config = File(voiceDir, "it_IT-serena-high.onnx.json")
+                    if (!model.isFile || model.length() < 1_000_000L) copyAssetFile("it_IT-serena-high.onnx", model)
+                    if (!config.isFile || config.length() < 100L) copyAssetFile("it_IT-serena-high.onnx.json", config)
+                    val espeak = File(filesDir, "espeak-ng-data")
+                    if (!File(espeak, "lang").isDirectory || !File(espeak, "voices").isDirectory) {
+                        copyAssetDirectory("espeak-ng-data", espeak)
+                    }
+                    PiperEngine(
+                        PiperCreateOptions(
+                            modelPath = model.absolutePath,
+                            configPath = config.absolutePath,
+                            espeakDataPath = espeak.absolutePath
+                        ),
+                        appFilesDir = filesDir
+                    ).also { piperEngine = it }
+                }
+                piperPlayer.play(engine, text)
+            } catch (error: Exception) {
+                Log.w(TAG, "Piper non disponibile; provo TTS offline Android", error)
+                if (ttsReady.get()) tts?.speak(text, TextToSpeech.QUEUE_ADD, null, utteranceId)
+            }
+        }
+    }
+
+    private fun copyAssetFile(assetPath: String, destination: File) {
+        destination.parentFile?.mkdirs()
+        assets.open(assetPath).use { input ->
+            destination.outputStream().use { output -> input.copyTo(output) }
+        }
+    }
+
+    private fun copyAssetDirectory(assetPath: String, destination: File) {
+        destination.mkdirs()
+        val children = assets.list(assetPath).orEmpty()
+        if (children.isEmpty()) {
+            copyAssetFile(assetPath, destination)
+        } else {
+            children.forEach { child -> copyAssetDirectory("$assetPath/$child", File(destination, child)) }
+        }
+    }
+
     private fun isMessageNotification(
         sbn: StatusBarNotification,
         notification: Notification,
@@ -164,6 +213,8 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         tts?.shutdown()
         tts = null
         speechExecutor.shutdownNow()
+        piperPlayer.stop()
+        piperEngine?.close()
         piperEngine = null
         super.onDestroy()
     }
