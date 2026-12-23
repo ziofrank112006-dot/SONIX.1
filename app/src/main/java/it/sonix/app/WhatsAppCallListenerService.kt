@@ -1,6 +1,8 @@
 package it.sonix.app
 
 import android.app.Notification
+import android.net.Uri
+import android.provider.ContactsContract
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.speech.tts.TextToSpeech
@@ -49,17 +51,44 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         val now = System.currentTimeMillis()
         val dedupeKey = "${sbn.key}:${title}:${text}"
         if (dedupeKey == lastAnnouncementKey && now - lastAnnouncementAt < 12_000L) return
-        if (now - lastAnnouncementAt < 2_500L && title == lastAnnouncementKey) return
         lastAnnouncementKey = dedupeKey
         lastAnnouncementAt = now
 
-        val caller = extractCaller(title, text, bigText)
+        val rawCaller = extractCaller(title, text, bigText)
+        val caller = resolveContactName(rawCaller)
         val announcement = if (caller.isBlank()) "Ti sta chiamando un contatto WhatsApp, nome non disponibile."
             else "Ti sta chiamando $caller su WhatsApp."
         if (ttsReady.get()) {
             tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, "sonix-whatsapp-$now")
         } else {
             Log.i(TAG, announcement)
+        }
+    }
+
+    private fun resolveContactName(rawCaller: String): String {
+        if (rawCaller.isBlank()) return ""
+        val digits = rawCaller.filter { it.isDigit() }
+        if (digits.length < 5 || !rawCaller.matches(Regex("[+0-9 ()-]+"))) return rawCaller
+        return try {
+            val lookupUri = Uri.withAppendedPath(
+                ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                Uri.encode(rawCaller)
+            )
+            contentResolver.query(
+                lookupUri,
+                arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+            } ?: rawCaller
+        } catch (error: SecurityException) {
+            Log.w(TAG, "Accesso rubrica non concesso: annuncio il dato mostrato da WhatsApp", error)
+            rawCaller
+        } catch (error: Exception) {
+            Log.w(TAG, "Impossibile associare il numero WhatsApp a un contatto", error)
+            rawCaller
         }
     }
 
