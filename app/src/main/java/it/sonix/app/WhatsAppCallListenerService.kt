@@ -9,6 +9,11 @@ import android.speech.tts.TextToSpeech
 import android.util.Log
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.io.File
+import java.util.concurrent.Executors
+import dev.ihorshevchuk.piper.engine.PiperCreateOptions
+import dev.ihorshevchuk.piper.engine.PiperEngine
+import dev.ihorshevchuk.piper.player.PiperPlayer
 
 /**
  * Legge esclusivamente le notifiche di chiamata WhatsApp.
@@ -17,6 +22,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 class WhatsAppCallListenerService : NotificationListenerService() {
     private var tts: TextToSpeech? = null
     private val ttsReady = AtomicBoolean(false)
+    private val speechExecutor = Executors.newSingleThreadExecutor()
+    private val piperPlayer = PiperPlayer()
+    @Volatile private var piperEngine: PiperEngine? = null
     @Volatile private var lastAnnouncementKey: String? = null
     @Volatile private var lastAnnouncementAt: Long = 0L
 
@@ -55,8 +63,7 @@ class WhatsAppCallListenerService : NotificationListenerService() {
                 val announcement = if (caller.isBlank())
                     "Ti sta chiamando un contatto WhatsApp, nome non disponibile."
                 else "Ti sta chiamando $caller su WhatsApp."
-                if (ttsReady.get()) tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, "sonix-whatsapp-$now")
-                else Log.i(TAG, announcement)
+                speakAnnouncement(announcement, "sonix-whatsapp-$now")
             }
             return
         }
@@ -70,8 +77,7 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         lastAnnouncementKey = key
         lastAnnouncementAt = now
         val announcement = "Hai un messaggio da ${resolveContactName(title)}."
-        if (ttsReady.get()) tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, "sonix-message-$now")
-        else Log.i(TAG, announcement)
+        speakAnnouncement(announcement, "sonix-message-$now")
     }
 
     private fun isMessageNotification(
@@ -157,6 +163,8 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         tts?.stop()
         tts?.shutdown()
         tts = null
+        speechExecutor.shutdownNow()
+        piperEngine = null
         super.onDestroy()
     }
 
