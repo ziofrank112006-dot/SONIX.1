@@ -443,7 +443,15 @@ private fun SonixHome(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab.value) {
                 "Home" -> HomePanel(onTestVoice, onRequestDialerRole, onStartVoice, isDefaultDialer)
-                "Telefono" -> DialerPanel(initialNumber = initialDialNumber, onDial = { dialerRepository.openDialer(it) })
+                "Telefono" -> DialerPanel(
+                    initialNumber = initialDialNumber,
+                    contacts = contacts.value,
+                    hasContactsPermission = hasContactsPermission.value,
+                    onRequestContactsPermission = {
+                        permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    },
+                    onDial = { dialerRepository.openDialer(it) }
+                )
                 "Contatti" -> ContactsPanel(
                     hasPermission = hasContactsPermission.value,
                     contacts = contacts.value,
@@ -658,12 +666,44 @@ private fun ContactsPanel(
 }
 
 
+private fun t9Digits(value: String): String {
+    val normalized = Normalizer.normalize(value.uppercase(Locale.ROOT), Normalizer.Form.NFD)
+        .replace("\\p{Mn}+".toRegex(), "")
+    val map = mapOf(
+        'A' to '2', 'B' to '2', 'C' to '2',
+        'D' to '3', 'E' to '3', 'F' to '3',
+        'G' to '4', 'H' to '4', 'I' to '4',
+        'J' to '5', 'K' to '5', 'L' to '5',
+        'M' to '6', 'N' to '6', 'O' to '6',
+        'P' to '7', 'Q' to '7', 'R' to '7', 'S' to '7',
+        'T' to '8', 'U' to '8', 'V' to '8',
+        'W' to '9', 'X' to '9', 'Y' to '9', 'Z' to '9'
+    )
+    return normalized.mapNotNull { character ->
+        when {
+            character.isDigit() -> character
+            else -> map[character]
+        }
+    }.joinToString("")
+}
+
 @Composable
 private fun DialerPanel(
     initialNumber: String,
+    contacts: List<SonixContact>,
+    hasContactsPermission: Boolean,
+    onRequestContactsPermission: () -> Unit,
     onDial: (String) -> Unit
 ) {
     val number = remember(initialNumber) { mutableStateOf(initialNumber) }
+    val typedDigits = number.value.filter { it.isDigit() }
+    val matchingContacts = remember(typedDigits, contacts) {
+        if (typedDigits.isBlank()) emptyList()
+        else contacts.filter { contact ->
+            t9Digits(contact.displayName).startsWith(typedDigits) ||
+                contact.phoneNumber.filter { it.isDigit() }.startsWith(typedDigits)
+        }.take(5)
+    }
     val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#")
     val rotations = listOf(-12f, 45f, 90f, -45f, 8f, -8f, 25f, -90f, 12f, -18f, 0f, 32f)
 
@@ -703,6 +743,34 @@ private fun DialerPanel(
                 cursorBrush = SolidColor(Cyan),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
             )
+        }
+        if (typedDigits.isNotBlank()) {
+            if (!hasContactsPermission) {
+                OutlinedButton(onClick = onRequestContactsPermission) {
+                    Text("CONSENTI RICERCA CONTATTI", color = Cyan, fontSize = 10.sp)
+                }
+            } else if (matchingContacts.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                        .background(Color(0xFF102536), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    matchingContacts.forEach { contact ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { onDial(contact.phoneNumber) }
+                                .padding(vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(contact.displayName, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(contact.phoneNumber, color = Muted, fontSize = 11.sp)
+                            }
+                            Text("CHIAMA", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         keys.forEachIndexed { index, key ->
@@ -800,6 +868,19 @@ private fun FloatingKey(
         label = "pulse-$digit"
     )
 
+    val letters = when (digit) {
+        "2" -> "ABC"
+        "3" -> "DEF"
+        "4" -> "GHI"
+        "5" -> "JKL"
+        "6" -> "MNO"
+        "7" -> "PQRS"
+        "8" -> "TUV"
+        "9" -> "WXYZ"
+        "0" -> "+"
+        else -> ""
+    }
+
     Box(
         modifier = modifier
             .height(68.dp)
@@ -812,16 +893,21 @@ private fun FloatingKey(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            digit,
-            color = if (digit == "*" || digit == "#") Color(0xFF76E8FF) else Color.White,
-            fontSize = 43.sp,
-            fontWeight = FontWeight.ExtraLight,
-            letterSpacing = 1.sp,
-            style = androidx.compose.ui.text.TextStyle(
-                shadow = Shadow(Cyan.copy(alpha = 0.95f), Offset.Zero, 22f)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                digit,
+                color = if (digit == "*" || digit == "#") Color(0xFF76E8FF) else Color.White,
+                fontSize = 39.sp,
+                fontWeight = FontWeight.ExtraLight,
+                letterSpacing = 1.sp,
+                style = androidx.compose.ui.text.TextStyle(
+                    shadow = Shadow(Cyan.copy(alpha = 0.95f), Offset.Zero, 22f)
+                )
             )
-        )
+            if (letters.isNotEmpty()) {
+                Text(letters, color = Muted, fontSize = 8.sp, letterSpacing = 2.sp)
+            }
+        }
     }
 }
 
