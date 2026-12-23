@@ -5,16 +5,38 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
+import android.net.Uri
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
 import androidx.core.app.NotificationCompat
+import java.util.UUID
+import java.util.IdentityHashMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 class SonixInCallService : InCallService() {
     companion object {
         private val liveCalls = CopyOnWriteArrayList<Call>()
+        private val callTokens = IdentityHashMap<Call, String>()
+        private val callsByToken = ConcurrentHashMap<String, Call>()
         val calls: List<Call> get() = liveCalls.toList()
+
+        @Synchronized
+        fun tokenFor(call: Call): String {
+            return callTokens[call] ?: UUID.randomUUID().toString().also {
+                callTokens[call] = it
+                callsByToken[it] = call
+            }
+        }
+
+        fun findCall(token: String?): Call? =
+            token?.let { callsByToken[it] }
+
+        @Synchronized
+        fun forgetCall(call: Call) {
+            callTokens.remove(call)?.let { callsByToken.remove(it) }
+        }
         val activeCall: Call?
             get() = liveCalls.firstOrNull { it.state == Call.STATE_ACTIVE }
                 ?: liveCalls.firstOrNull { it.state == Call.STATE_RINGING }
@@ -51,7 +73,10 @@ class SonixInCallService : InCallService() {
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
             showCallNotification()
-            if (state == Call.STATE_DISCONNECTED) liveCalls.remove(call)
+            if (state == Call.STATE_DISCONNECTED) {
+                liveCalls.remove(call)
+                forgetCall(call)
+            }
         }
         override fun onDetailsChanged(call: Call, details: Call.Details) {
             showCallNotification()
@@ -68,6 +93,7 @@ class SonixInCallService : InCallService() {
     override fun onCallRemoved(call: Call) {
         call.unregisterCallback(callback)
         liveCalls.remove(call)
+        forgetCall(call)
         showCallNotification()
         super.onCallRemoved(call)
     }
@@ -113,27 +139,30 @@ class SonixInCallService : InCallService() {
             .setContentIntent(pending)
             .setFullScreenIntent(pending, incoming)
 
+        val callToken = tokenFor(current)
         if (incoming) {
-            val answer = PendingIntent.getBroadcast(
-                this, 2,
-                Intent(this, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_ANSWER),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val reject = PendingIntent.getBroadcast(
-                this, 3,
-                Intent(this, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_REJECT),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            val answer = callActionPendingIntent(current, CallActionReceiver.ACTION_ANSWER)
+            val reject = callActionPendingIntent(current, CallActionReceiver.ACTION_REJECT)
             builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, reject, answer))
         } else {
-            val hangUp = PendingIntent.getBroadcast(
-                this, 4,
-                Intent(this, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_HANG_UP),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            val hangUp = callActionPendingIntent(current, CallActionReceiver.ACTION_HANG_UP)
             builder.setStyle(NotificationCompat.CallStyle.forOngoingCall(person, hangUp))
         }
         manager.notify(NOTIFICATION_ID, builder.build())
+    }
+
+    private fun callActionPendingIntent(call: Call, action: String): PendingIntent {
+        val token = tokenFor(call)
+        val intent = Intent(this, CallActionReceiver::class.java)
+            .setAction(action)
+            .putExtra(CallActionReceiver.EXTRA_CALL_TOKEN, token)
+            .setData(Uri.parse("sonix-call-action://$action/$token"))
+        return PendingIntent.getBroadcast(
+            this,
+            token.hashCode() * 31 + action.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun createChannel() {
