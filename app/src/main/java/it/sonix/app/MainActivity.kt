@@ -310,16 +310,23 @@ class MainActivity : ComponentActivity() {
             status("Comando non riconosciuto. Prova: chiama seguito dal nome.")
             return
         }
-        val contacts = repository.search(target)
-        val match = contacts.firstOrNull { normalizeVoice(it.displayName) == target }
-            ?: contacts.firstOrNull { normalizeVoice(it.displayName).startsWith(target) }
-        val number = if (target.any { it.isDigit() } && target.all { it.isDigit() || it == '+' || it == ' ' }) {
+        val isPhoneNumber = target.any { it.isDigit() } &&
+            target.all { it.isDigit() || it == '+' || it == ' ' }
+        val contacts = if (isPhoneNumber) emptyList() else repository.search(target)
+        val exactMatches = contacts.filter { normalizeVoice(it.displayName) == target }
+        val candidates = exactMatches.ifEmpty { contacts }
+        if (!isPhoneNumber && candidates.size > 1) {
+            status("Ho trovato più contatti. Pronuncia nome e cognome per scegliere quello giusto.")
+            return
+        }
+        val match = candidates.singleOrNull()
+        val number = if (isPhoneNumber) {
             target.filter { it.isDigit() || it == '+' }
         } else {
             match?.phoneNumber
         }
         if (number.isNullOrBlank()) {
-            status(if (contacts.size > 1) "Ho trovato più contatti. Pronuncia nome e cognome." else "Contatto non trovato nella rubrica.")
+            status("Contatto non trovato nella rubrica.")
             return
         }
         pendingCallNumber = number
