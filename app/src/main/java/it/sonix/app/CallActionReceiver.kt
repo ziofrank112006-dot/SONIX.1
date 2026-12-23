@@ -13,11 +13,14 @@ class CallActionReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_HANG_UP) {
+            SonixInCallService.activeCall?.let { SonixInCallService.disconnect(it) }
+            return
+        }
         val ringing = SonixInCallService.calls.firstOrNull { it.state == Call.STATE_RINGING } ?: return
         when (intent.action) {
             ACTION_ANSWER -> SonixInCallService.answer(ringing)
             ACTION_REJECT -> SonixInCallService.reject(ringing)
-            ACTION_HANG_UP -> SonixInCallService.activeCall?.let(SonixInCallService::disconnect)
         }
     }
 }
