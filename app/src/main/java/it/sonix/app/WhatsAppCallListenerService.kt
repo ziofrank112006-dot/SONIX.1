@@ -38,7 +38,6 @@ class WhatsAppCallListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName != WHATSAPP_PACKAGE) return
         val notification = sbn.notification ?: return
         val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
@@ -46,42 +45,33 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty().trim()
         val combined = listOf(title, text, bigText).filter { it.isNotBlank() }.joinToString(" ")
 
-        if (!isIncomingCallNotification(notification, combined)) return
-
-        val now = System.currentTimeMillis()
-        val dedupeKey = "${sbn.key}:${title}:${text}"
-        if (dedupeKey == lastAnnouncementKey && now - lastAnnouncementAt < 12_000L) return
-        lastAnnouncementKey = dedupeKey
-        lastAnnouncementAt = now
-
-        val rawCaller = extractCaller(title, text, bigText)
-        val caller = resolveContactName(rawCaller)
-        val announcement = if (caller.isBlank()) "Ti sta chiamando un contatto WhatsApp, nome non disponibile."
-            else "Ti sta chiamando $caller su WhatsApp."
-        if (ttsReady.get()) {
-            tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, "sonix-whatsapp-$now")
-        } else {
-            Log.i(TAG, announcement)
-        }
-
-        // Annuncia solo il mittente dei messaggi: il contenuto resta privato.
-        if (isMessageNotification(sbn, notification, combined) && title.isNotBlank() &&
-            !isGenericMessageTitle(title)
-        ) {
+        if (sbn.packageName == WHATSAPP_PACKAGE && isIncomingCallNotification(notification, combined)) {
             val now = System.currentTimeMillis()
-            val key = "\${sbn.key}:message:$title:\${notification.getWhen()}"
+            val key = "\${sbn.key}:call:$title:$text"
             if (key != lastAnnouncementKey || now - lastAnnouncementAt >= 12_000L) {
                 lastAnnouncementKey = key
                 lastAnnouncementAt = now
-                val sender = resolveContactName(title)
-                val announcement = "Hai un messaggio da $sender."
-                if (ttsReady.get()) {
-                    tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, "sonix-message-$now")
-                } else {
-                    Log.i(TAG, announcement)
-                }
+                val caller = resolveContactName(extractCaller(title, text, bigText))
+                val announcement = if (caller.isBlank())
+                    "Ti sta chiamando un contatto WhatsApp, nome non disponibile."
+                else "Ti sta chiamando $caller su WhatsApp."
+                if (ttsReady.get()) tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, "sonix-whatsapp-$now")
+                else Log.i(TAG, announcement)
             }
+            return
         }
+
+        // Per i messaggi viene letto soltanto il mittente (titolo), mai il contenuto.
+        if (!isMessageNotification(sbn, notification, combined)) return
+        if (title.isBlank() || isGenericMessageTitle(title)) return
+        val now = System.currentTimeMillis()
+        val key = "\${sbn.key}:message:$title:\${notification.getWhen()}"
+        if (key == lastAnnouncementKey && now - lastAnnouncementAt < 12_000L) return
+        lastAnnouncementKey = key
+        lastAnnouncementAt = now
+        val announcement = "Hai un messaggio da \${resolveContactName(title)}."
+        if (ttsReady.get()) tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, "sonix-message-$now")
+        else Log.i(TAG, announcement)
     }
 
     private fun isMessageNotification(
