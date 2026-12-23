@@ -715,6 +715,17 @@ private fun t9Digits(value: String): String {
     }.joinToString("")
 }
 
+/** Consente di trovare anche il cognome digitando le sue lettere sul tastierino. */
+private fun t9NameMatches(name: String, digits: String): Boolean {
+    if (digits.isBlank()) return false
+    val words = Normalizer.normalize(name, Normalizer.Form.NFD)
+        .replace("\\p{Mn}+".toRegex(), "")
+        .split(Regex("\\s+"))
+        .filter { it.isNotBlank() }
+    return words.any { t9Digits(it).startsWith(digits) } ||
+        t9Digits(name).startsWith(digits)
+}
+
 @Composable
 private fun DialerPanel(
     initialNumber: String,
@@ -728,7 +739,7 @@ private fun DialerPanel(
     val matchingContacts = remember(typedDigits, contacts) {
         if (typedDigits.isBlank()) emptyList()
         else contacts.filter { contact ->
-            t9Digits(contact.displayName).startsWith(typedDigits) ||
+            t9NameMatches(contact.displayName, typedDigits) ||
                 contact.phoneNumber.filter { it.isDigit() }.startsWith(typedDigits)
         }.take(5)
     }
