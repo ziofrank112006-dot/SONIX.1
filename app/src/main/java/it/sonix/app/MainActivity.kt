@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
     private val isDefaultDialer = mutableStateOf(false)
     private var speechRecognizer: SpeechRecognizer? = null
     private var pendingCallNumber: String? = null
+    private var pendingContactChoices: List<SonixContact> = emptyList()
     private var voiceLoopEnabled = false
     private val voiceHandler = Handler(Looper.getMainLooper())
     private var voiceStatusCallback: ((String) -> Unit)? = null
@@ -300,6 +301,21 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
+        if (pendingContactChoices.isNotEmpty()) {
+            val selected = pendingContactChoices.filter { normalizeVoice(it.displayName) == command }
+            when {
+                selected.size == 1 -> {
+                    val contact = selected.single()
+                    pendingContactChoices = emptyList()
+                    pendingCallNumber = contact.phoneNumber
+                    speakOffline("Vuoi chiamare ${contact.displayName}? Per confermare pronuncia procedi, per annullare pronuncia non procedere.")
+                    status("Conferma chiamata a ${contact.displayName}: dì procedi oppure non procedere.")
+                }
+                selected.size > 1 -> status("Questo contatto ha più numeri. Seleziona il numero dalla rubrica.")
+                else -> status("Non ho riconosciuto il nome completo. Pronuncia nome e cognome del contatto.")
+            }
+            return
+        }
         val target = command
             .removePrefix("per favore ")
             .removePrefix("chiama il numero ")
@@ -316,7 +332,9 @@ class MainActivity : ComponentActivity() {
         val exactMatches = contacts.filter { normalizeVoice(it.displayName) == target }
         val candidates = exactMatches.ifEmpty { contacts }
         if (!isPhoneNumber && candidates.size > 1) {
-            status("Ho trovato più contatti. Pronuncia nome e cognome per scegliere quello giusto.")
+            pendingContactChoices = candidates
+            val names = candidates.map { it.displayName }.distinct().take(4).joinToString(", ")
+            status("Ho trovato più contatti ($names). Pronuncia nome e cognome per scegliere quello giusto.")
             return
         }
         val match = candidates.singleOrNull()
