@@ -302,6 +302,12 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (pendingContactChoices.isNotEmpty()) {
+            if (command.contains("annulla") || command.contains("cancella") || command.contains("lascia stare")) {
+                pendingContactChoices = emptyList()
+                status("Selezione contatto annullata.")
+                speakOffline("Va bene, selezione annullata.")
+                return
+            }
             val selected = pendingContactChoices.filter { normalizeVoice(it.displayName) == command }
             when {
                 selected.size == 1 -> {
@@ -311,8 +317,11 @@ class MainActivity : ComponentActivity() {
                     speakOffline("Vuoi chiamare ${contact.displayName}? Per confermare pronuncia procedi, per annullare pronuncia non procedere.")
                     status("Conferma chiamata a ${contact.displayName}: dì procedi oppure non procedere.")
                 }
-                selected.size > 1 -> status("Questo contatto ha più numeri. Seleziona il numero dalla rubrica.")
-                else -> status("Non ho riconosciuto il nome completo. Pronuncia nome e cognome del contatto.")
+                selected.size > 1 -> {
+                    pendingContactChoices = emptyList()
+                    status("Questo contatto ha più numeri. Apri la rubrica e scegli il numero da chiamare.")
+                }
+                else -> status("Non ho riconosciuto il nome completo. Pronuncia nome e cognome del contatto, oppure dì annulla.")
             }
             return
         }
