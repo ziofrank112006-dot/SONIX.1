@@ -111,7 +111,7 @@ class SonixInCallService : InCallService() {
         val number = current.details.handle?.schemeSpecificPart.orEmpty()
         val displayName = current.details.callerDisplayName?.takeIf { it.isNotBlank() }
             ?: CallIdentityResolver(this).displayName(number)
-            ?: number.ifBlank { "Numero sconosciuto" }
+            ?: "Numero sconosciuto"
         val incoming = current.state == Call.STATE_RINGING
         val openIntent = Intent(this, InCallActivity::class.java)
         val pending = PendingIntent.getActivity(
