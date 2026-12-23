@@ -92,12 +92,18 @@ class SonixInCallService : InCallService() {
             this, 1, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val person = androidx.core.app.Person.Builder()
+            .setName(displayName)
+            .setImportant(true)
+            .build()
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle(if (incoming) "Chiamata in arrivo" else "SONIX • Chiamata")
             .setContentText(
                 listOf(displayName, number).filter { it.isNotBlank() }.distinct().joinToString(" • ") +
-                    if (liveCalls.size > 1) " • seconda chiamata" else ""
+                    if (liveCalls.count { it.state == Call.STATE_RINGING } > 1 ||
+                        (liveCalls.size > 1 && incoming && liveCalls.any { it !== current && it.state != Call.STATE_DISCONNECTED })
+                    ) " • seconda chiamata" else ""
             )
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -106,6 +112,7 @@ class SonixInCallService : InCallService() {
             .setAutoCancel(false)
             .setContentIntent(pending)
             .setFullScreenIntent(pending, incoming)
+
         if (incoming) {
             val answer = PendingIntent.getBroadcast(
                 this, 2,
@@ -117,8 +124,14 @@ class SonixInCallService : InCallService() {
                 Intent(this, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_REJECT),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(android.R.drawable.sym_action_call, "Rispondi", answer)
-            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Rifiuta", reject)
+            builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, reject, answer))
+        } else {
+            val hangUp = PendingIntent.getBroadcast(
+                this, 4,
+                Intent(this, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_HANG_UP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setStyle(NotificationCompat.CallStyle.forOngoingCall(person, hangUp))
         }
         manager.notify(NOTIFICATION_ID, builder.build())
     }
