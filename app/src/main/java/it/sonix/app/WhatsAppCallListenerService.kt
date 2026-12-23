@@ -65,7 +65,7 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         if (!isMessageNotification(sbn, notification, combined)) return
         if (title.isBlank() || isGenericMessageTitle(title)) return
         val now = System.currentTimeMillis()
-        val key = "${sbn.key}:message:$title:${notification.getWhen()}"
+        val key = "${sbn.key}:message:$title:${sbn.postTime}"
         if (key == lastAnnouncementKey && now - lastAnnouncementAt < 12_000L) return
         lastAnnouncementKey = key
         lastAnnouncementAt = now
