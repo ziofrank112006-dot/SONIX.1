@@ -30,7 +30,6 @@ jobs:
       - name: Fetch Piper Android engine
         run: |
           git clone --recurse-submodules https://github.com/piper-tts-apps/piper-kotlin.git ../piper-kotlin
-          # Align included-build plugin versions with SONIX to avoid two AGP versions in one Gradle build.
           sed -i 's/version "8.9.2"/version "8.13.2"/g; s/version "2.0.21"/version "2.2.21"/g' ../piper-kotlin/build.gradle.kts
           ../piper-kotlin/scripts/fetch-native-deps.sh
           ../piper-kotlin/scripts/stage-espeak-data.sh
@@ -38,7 +37,7 @@ jobs:
         run: |
           mkdir -p app/src/main/assets
           curl -fL --retry 4 --retry-delay 2 "https://huggingface.co/committa/it_IT-serena-high/resolve/main/it_IT-serena-high.onnx?download=true" -o app/src/main/assets/it_IT-serena-high.onnx
-          curl -fL --retry 4 --retry-delay 2 "https://huggingface.co/committa/it_IT-serena-high/resolve/main/it_IT-serena-high.onnx.json?download=true" -o app/src/main/assets/it_IT-serena-high.onnx.json
+          curl -fL --retry 4 --retry-delay 2 "https://huggingface.co/committa/it_IT-serena-high/resolve/main/it_IT-serena-high.onnx.json" -o app/src/main/assets/it_IT-serena-high.onnx.json
           cp -R ../piper-kotlin/third-party/espeak-ng/build/espeak-ng-data app/src/main/assets/espeak-ng-data
           mkdir -p app/src/main/assets/THIRD_PARTY_LICENSES
           cp ../piper-kotlin/LICENSE app/src/main/assets/THIRD_PARTY_LICENSES/PIPER-KOTLIN-GPL-3.0.txt
@@ -50,10 +49,35 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-      - name: Build debug APK
+      - name: Restore persistent release signing key
+        if: ${{ secrets.SONIX_KEYSTORE_BASE64 != '' }}
+        env:
+          SONIX_KEYSTORE_BASE64: ${{ secrets.SONIX_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sonix-signing"
+          echo "$SONIX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sonix-signing/sonix-release.jks"
+          echo "SONIX_KEYSTORE_PATH=$RUNNER_TEMP/sonix-signing/sonix-release.jks" >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        if: ${{ secrets.SONIX_KEYSTORE_BASE64 != '' && secrets.SONIX_KEYSTORE_PASSWORD != '' && secrets.SONIX_KEY_ALIAS != '' && secrets.SONIX_KEY_PASSWORD != '' }}
+        env:
+          SONIX_KEYSTORE_PASSWORD: ${{ secrets.SONIX_KEYSTORE_PASSWORD }}
+          SONIX_KEY_ALIAS: ${{ secrets.SONIX_KEY_ALIAS }}
+          SONIX_KEY_PASSWORD: ${{ secrets.SONIX_KEY_PASSWORD }}
+        run: gradle assembleRelease
+      - name: Build debug APK (until release key is configured)
+        if: ${{ secrets.SONIX_KEYSTORE_BASE64 == '' || secrets.SONIX_KEYSTORE_PASSWORD == '' || secrets.SONIX_KEY_ALIAS == '' || secrets.SONIX_KEY_PASSWORD == '' }}
         run: gradle assembleDebug
-      - name: Upload APK
+      - name: Upload signed release APK
+        if: ${{ secrets.SONIX_KEYSTORE_BASE64 != '' && secrets.SONIX_KEYSTORE_PASSWORD != '' && secrets.SONIX_KEY_ALIAS != '' && secrets.SONIX_KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: SONIX-release-signed-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - name: Upload debug APK
+        if: ${{ secrets.SONIX_KEYSTORE_BASE64 == '' || secrets.SONIX_KEYSTORE_PASSWORD == '' || secrets.SONIX_KEY_ALIAS == '' || secrets.SONIX_KEY_PASSWORD == '' }}
         uses: actions/upload-artifact@v4
         with:
           name: SONIX-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
