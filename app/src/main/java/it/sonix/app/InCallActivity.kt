@@ -45,7 +45,7 @@ class InCallActivity : Activity() {
 
     private fun refresh() {
         if (!::root.isInitialized) return
-        val currentCalls = SonixInCallService.calls
+        val currentCalls = SonixInCallService.calls.sortedByDescending { it.state == Call.STATE_RINGING }
         currentCalls.forEach { call ->
             if (!callCallbacks.containsKey(call)) {
                 val callback = object : Call.Callback() {
@@ -101,7 +101,7 @@ class InCallActivity : Activity() {
             val number = call.details.handle?.schemeSpecificPart.orEmpty()
             val name = call.details.callerDisplayName?.takeIf { it.isNotBlank() }
                 ?: CallIdentityResolver(this).displayName(number)
-                ?: number.ifBlank { "Numero sconosciuto" }
+                ?: "Numero sconosciuto"
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(18, 18, 18, 18)
@@ -119,7 +119,7 @@ class InCallActivity : Activity() {
             }
             val status = TextView(this).apply {
                 text = when (call.state) {
-                    Call.STATE_RINGING -> if (index > 0) "Seconda chiamata in arrivo" else "Chiamata in arrivo"
+                    Call.STATE_RINGING -> if (index > 0 || currentCalls.any { it !== call && it.state == Call.STATE_ACTIVE }) "SECONDA CHIAMATA IN ARRIVO" else "Chiamata in arrivo"
                     Call.STATE_DIALING -> "Chiamata in uscita"
                     Call.STATE_ACTIVE -> "Chiamata in corso"
                     Call.STATE_HOLDING -> "In attesa"
@@ -132,6 +132,12 @@ class InCallActivity : Activity() {
             card.addView(title)
             card.addView(numberLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4 })
             card.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
+            if (call.state == Call.STATE_RINGING &&
+                (index > 0 || currentCalls.any { it !== call && it.state == Call.STATE_ACTIVE })) {
+                card.setBackgroundColor(android.graphics.Color.rgb(24, 67, 83))
+                status.text = "▌  SECONDA CHIAMATA • SCEGLI SE RISPONDERE"
+                status.setTextColor(android.graphics.Color.rgb(120, 230, 255))
+            }
             if (call.state == Call.STATE_RINGING) {
                 card.addView(actionButton("RISPONDI") { SonixInCallService.answer(call); refresh() })
                 card.addView(actionButton("RIFIUTA") { SonixInCallService.reject(call); refresh() })
