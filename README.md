@@ -16,7 +16,7 @@ SONIX is an Android-native, offline-first phone and voice assistant.
 - Local suspicious-number hint based on repeated calls; it never blocks calls automatically.
 
 ## Important limitations / remaining work
-- The exact translucent right-side second-call overlay is not implemented; Android call notifications and the in-call screen are used instead.
+- WhatsApp incoming-call recognition is implemented through Android Notification Access: SONIX reads only WhatsApp call notifications and announces the caller name when it is present. It does not answer or reject WhatsApp calls. Notification Access must be enabled by the user in Android Settings; recognition depends on the caller details exposed by WhatsApp notifications.\n- The exact translucent right-side second-call overlay is not implemented; Android call notifications and the in-call screen are used instead.
 - A voicemail flow that plays a greeting to the caller and records their message is not implemented. Android's public in-call APIs do not provide unrestricted access to inject audio into a cellular call or record both sides; this needs a supported carrier/voicemail integration or a different approved telephony design.
 - Wake-button / hardware-key activation needs device-specific integration and testing.
 - Spam identification is currently a conservative local heuristic, not a verified spam database.
