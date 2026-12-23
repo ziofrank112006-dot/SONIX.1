@@ -63,7 +63,46 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         } else {
             Log.i(TAG, announcement)
         }
+
+        // Annuncia solo il mittente dei messaggi: il contenuto resta privato.
+        if (isMessageNotification(sbn, notification, combined) && title.isNotBlank() &&
+            !isGenericMessageTitle(title)
+        ) {
+            val now = System.currentTimeMillis()
+            val key = "\${sbn.key}:message:$title:\${notification.getWhen()}"
+            if (key != lastAnnouncementKey || now - lastAnnouncementAt >= 12_000L) {
+                lastAnnouncementKey = key
+                lastAnnouncementAt = now
+                val sender = resolveContactName(title)
+                val announcement = "Hai un messaggio da $sender."
+                if (ttsReady.get()) {
+                    tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, "sonix-message-$now")
+                } else {
+                    Log.i(TAG, announcement)
+                }
+            }
+        }
     }
+
+    private fun isMessageNotification(
+        sbn: StatusBarNotification,
+        notification: Notification,
+        content: String
+    ): Boolean {
+        if (notification.category == Notification.CATEGORY_CALL) return false
+        if (sbn.isOngoing || notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
+        val knownMessagingApp = sbn.packageName in MESSAGING_PACKAGES
+        val messageCategory = notification.category == Notification.CATEGORY_MESSAGE
+        if (!knownMessagingApp && !messageCategory) return false
+        val value = content.lowercase(Locale.ITALY)
+        return !listOf("chiamata", "videochiamata", "incoming call", "voice call", "video call").any { value.contains(it) }
+    }
+
+    private fun isGenericMessageTitle(title: String): Boolean =
+        title.lowercase(Locale.ITALY) in setOf(
+            "whatsapp", "whatsapp business", "messaggi", "messages",
+            "telegram", "messenger", "instagram", "discord", "signal"
+        )
 
     private fun resolveContactName(rawCaller: String): String {
         if (rawCaller.isBlank()) return ""
@@ -134,5 +173,6 @@ class WhatsAppCallListenerService : NotificationListenerService() {
     companion object {
         private const val TAG = "SONIX-WHATSAPP"
         private const val WHATSAPP_PACKAGE = "com.whatsapp"
+        private val MESSAGING_PACKAGES = setOf("com.whatsapp", "com.whatsapp.w4b", "com.google.android.apps.messaging", "com.android.mms", "org.telegram.messenger", "com.facebook.orca", "com.instagram.android", "com.discord", "org.thoughtcrime.securesms", "com.viber.voip")
     }
 }
