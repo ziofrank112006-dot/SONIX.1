@@ -50,32 +50,41 @@ jobs:
         with:
           gradle-version: "8.13"
       - name: Restore persistent release signing key
-        if: ${{ secrets.SONIX_KEYSTORE_BASE64 != '' }}
+        id: signing
         env:
           SONIX_KEYSTORE_BASE64: ${{ secrets.SONIX_KEYSTORE_BASE64 }}
+          SONIX_KEYSTORE_PASSWORD: ${{ secrets.SONIX_KEYSTORE_PASSWORD }}
+          SONIX_KEY_ALIAS: ${{ secrets.SONIX_KEY_ALIAS }}
+          SONIX_KEY_PASSWORD: ${{ secrets.SONIX_KEY_PASSWORD }}
         run: |
-          mkdir -p "$RUNNER_TEMP/sonix-signing"
-          echo "$SONIX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sonix-signing/sonix-release.jks"
-          echo "SONIX_KEYSTORE_PATH=$RUNNER_TEMP/sonix-signing/sonix-release.jks" >> "$GITHUB_ENV"
+          if [ -n "$SONIX_KEYSTORE_BASE64" ] && [ -n "$SONIX_KEYSTORE_PASSWORD" ] && [ -n "$SONIX_KEY_ALIAS" ] && [ -n "$SONIX_KEY_PASSWORD" ]; then
+            mkdir -p "$RUNNER_TEMP/sonix-signing"
+            echo "$SONIX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sonix-signing/sonix-release.jks"
+            echo "SONIX_KEYSTORE_PATH=$RUNNER_TEMP/sonix-signing/sonix-release.jks" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets not configured; building debug APK."
+          fi
       - name: Build signed release APK
-        if: ${{ secrets.SONIX_KEYSTORE_BASE64 != '' && secrets.SONIX_KEYSTORE_PASSWORD != '' && secrets.SONIX_KEY_ALIAS != '' && secrets.SONIX_KEY_PASSWORD != '' }}
+        if: steps.signing.outputs.ready == 'true'
         env:
           SONIX_KEYSTORE_PASSWORD: ${{ secrets.SONIX_KEYSTORE_PASSWORD }}
           SONIX_KEY_ALIAS: ${{ secrets.SONIX_KEY_ALIAS }}
           SONIX_KEY_PASSWORD: ${{ secrets.SONIX_KEY_PASSWORD }}
         run: gradle assembleRelease
       - name: Build debug APK (until release key is configured)
-        if: ${{ secrets.SONIX_KEYSTORE_BASE64 == '' || secrets.SONIX_KEYSTORE_PASSWORD == '' || secrets.SONIX_KEY_ALIAS == '' || secrets.SONIX_KEY_PASSWORD == '' }}
+        if: steps.signing.outputs.ready != 'true'
         run: gradle assembleDebug
       - name: Upload signed release APK
-        if: ${{ secrets.SONIX_KEYSTORE_BASE64 != '' && secrets.SONIX_KEYSTORE_PASSWORD != '' && secrets.SONIX_KEY_ALIAS != '' && secrets.SONIX_KEY_PASSWORD != '' }}
+        if: steps.signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: SONIX-release-signed-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - name: Upload debug APK
-        if: ${{ secrets.SONIX_KEYSTORE_BASE64 == '' || secrets.SONIX_KEYSTORE_PASSWORD == '' || secrets.SONIX_KEY_ALIAS == '' || secrets.SONIX_KEY_PASSWORD == '' }}
+        if: steps.signing.outputs.ready != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: SONIX-debug-apk
