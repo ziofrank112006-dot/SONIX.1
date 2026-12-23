@@ -155,7 +155,7 @@ class SonixInCallService : InCallService() {
         val token = tokenFor(call)
         val intent = Intent(this, CallActionReceiver::class.java)
             .setAction(action)
-            .putExtra(CallActionReceiver.EXTRA_CALL_TOKEN, token)
+            .putExtra("it.sonix.app.extra.CALL_TOKEN", token)
             .setData(Uri.parse("sonix-call-action://$action/$token"))
         return PendingIntent.getBroadcast(
             this,
