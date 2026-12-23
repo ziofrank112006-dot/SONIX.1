@@ -13,6 +13,7 @@ import android.provider.CallLog
 import android.speech.RecognizerIntent
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -90,11 +91,27 @@ class MainActivity : ComponentActivity() {
     private var voiceLoopEnabled = false
     private val voiceHandler = Handler(Looper.getMainLooper())
     private var voiceStatusCallback: ((String) -> Unit)? = null
+    private var systemTts: TextToSpeech? = null
+    @Volatile private var systemTtsReady = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         initialDialNumber.value = intent?.data?.schemeSpecificPart.orEmpty()
         refreshDialerRoleStatus()
+        systemTts = TextToSpeech(this) { result ->
+            if (result == TextToSpeech.SUCCESS) {
+                val tts = systemTts ?: return@TextToSpeech
+                val offlineItalianVoice = tts.voices
+                    ?.filter { it.locale.language == "it" && !it.isNetworkConnectionRequired }
+                    ?.maxByOrNull { it.quality }
+                if (offlineItalianVoice != null) {
+                    tts.voice = offlineItalianVoice
+                    systemTtsReady = true
+                } else {
+                    android.util.Log.w("SONIX-VOICE", "Nessuna voce italiana offline installata sul dispositivo")
+                }
+            }
+        }
         setContent {
             MaterialTheme {
                 SonixHome(
@@ -117,7 +134,7 @@ class MainActivity : ComponentActivity() {
         initialDialNumber.value = intent.data?.schemeSpecificPart.orEmpty()
     }
 
-    /** Serena High is packaged with SONIX and synthesized locally by Piper. */
+    /** Usa Serena/Piper se il modello è presente; altrimenti solo una voce italiana locale già installata. */
     private fun speakOffline(text: String) {
         voiceExecutor.execute {
             try {
@@ -133,7 +150,14 @@ class MainActivity : ComponentActivity() {
                 }
                 piperPlayer.play(engine, text)
             } catch (error: Exception) {
-                android.util.Log.e("SONIX-VOICE", "Serena offline speech failed", error)
+                android.util.Log.w("SONIX-VOICE", "Modello Piper non disponibile; provo la voce italiana offline di Android", error)
+                runOnUiThread {
+                    if (systemTtsReady) {
+                        systemTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sonix-fallback-${System.currentTimeMillis()}")
+                    } else {
+                        android.util.Log.w("SONIX-VOICE", "Voce italiana offline non installata: sintesi vocale non disponibile")
+                    }
+                }
             }
         }
     }
@@ -364,6 +388,10 @@ class MainActivity : ComponentActivity() {
         speechRecognizer?.destroy()
         speechRecognizer = null
         piperPlayer.stop()
+        systemTtsReady = false
+        systemTts?.stop()
+        systemTts?.shutdown()
+        systemTts = null
         piperEngine?.close()
         piperEngine = null
         voiceExecutor.shutdownNow()
