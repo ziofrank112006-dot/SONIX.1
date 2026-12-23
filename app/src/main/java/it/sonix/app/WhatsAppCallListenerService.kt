@@ -1,0 +1,109 @@
+package it.sonix.app
+
+import android.app.Notification
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.speech.tts.TextToSpeech
+import android.util.Log
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Legge esclusivamente le notifiche di chiamata WhatsApp.
+ * Non interagisce con i pulsanti di risposta/rifiuto e non apre WhatsApp.
+ */
+class WhatsAppCallListenerService : NotificationListenerService() {
+    private var tts: TextToSpeech? = null
+    private val ttsReady = AtomicBoolean(false)
+    @Volatile private var lastAnnouncementKey: String? = null
+    @Volatile private var lastAnnouncementAt: Long = 0L
+
+    override fun onCreate() {
+        super.onCreate()
+        tts = TextToSpeech(applicationContext) { status ->
+            if (status != TextToSpeech.SUCCESS) return@TextToSpeech
+            val engine = tts ?: return@TextToSpeech
+            val italianOffline = engine.voices
+                ?.filter { it.locale.language == "it" && !it.isNetworkConnectionRequired }
+                ?.maxByOrNull { it.quality }
+            if (italianOffline != null) {
+                engine.voice = italianOffline
+                ttsReady.set(true)
+            } else {
+                Log.w(TAG, "Nessuna voce italiana offline disponibile per annunciare la chiamata WhatsApp")
+            }
+        }
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (sbn.packageName != WHATSAPP_PACKAGE) return
+        val notification = sbn.notification ?: return
+        val extras = notification.extras ?: return
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty().trim()
+        val combined = listOf(title, text, bigText).filter { it.isNotBlank() }.joinToString(" ")
+
+        if (!isIncomingCallNotification(notification, combined)) return
+
+        val now = System.currentTimeMillis()
+        val dedupeKey = "${sbn.key}:${title}:${text}"
+        if (dedupeKey == lastAnnouncementKey && now - lastAnnouncementAt < 12_000L) return
+        if (now - lastAnnouncementAt < 2_500L && title == lastAnnouncementKey) return
+        lastAnnouncementKey = dedupeKey
+        lastAnnouncementAt = now
+
+        val caller = extractCaller(title, text, bigText)
+        val announcement = if (caller.isBlank()) "Ti sta chiamando un contatto WhatsApp, nome non disponibile."
+            else "Ti sta chiamando $caller su WhatsApp."
+        if (ttsReady.get()) {
+            tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, "sonix-whatsapp-$now")
+        } else {
+            Log.i(TAG, announcement)
+        }
+    }
+
+    private fun isIncomingCallNotification(notification: Notification, content: String): Boolean {
+        if (notification.category == Notification.CATEGORY_CALL) return true
+        val value = content.lowercase(Locale.ITALY)
+        val callWords = listOf(
+            "chiamata", "videochiamata", "chiamata vocale", "chiamata video",
+            "incoming call", "voice call", "video call", "calling"
+        )
+        return callWords.any { value.contains(it) }
+    }
+
+    private fun extractCaller(title: String, text: String, bigText: String): String {
+        val genericTitles = setOf("whatsapp", "whatsapp business", "chiamata whatsapp", "whatsapp call")
+        if (title.isNotBlank() && title.lowercase(Locale.ITALY) !in genericTitles &&
+            !title.contains("chiamata in arrivo", ignoreCase = true) &&
+            !title.contains("incoming call", ignoreCase = true)
+        ) return title
+
+        val all = listOf(text, bigText).filter { it.isNotBlank() }
+        val patterns = listOf(
+            Regex("(?:chiamata|videochiamata|voice call|video call|call)\\s+(?:da|from)\\s+(.+)", RegexOption.IGNORE_CASE),
+            Regex("(?:da|from)\\s+(.+)", RegexOption.IGNORE_CASE)
+        )
+        for (value in all) {
+            for (pattern in patterns) {
+                val match = pattern.find(value)
+                val candidate = match?.groupValues?.getOrNull(1)?.trim()?.trimEnd('.', '!', ',')
+                if (!candidate.isNullOrBlank() && candidate.lowercase(Locale.ITALY) !in genericTitles) return candidate
+            }
+        }
+        return ""
+    }
+
+    override fun onDestroy() {
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val TAG = "SONIX-WHATSAPP"
+        private const val WHATSAPP_PACKAGE = "com.whatsapp"
+    }
+}
