@@ -10,17 +10,15 @@ class CallActionReceiver : BroadcastReceiver() {
         const val ACTION_ANSWER = "it.sonix.app.action.ANSWER_CALL"
         const val ACTION_REJECT = "it.sonix.app.action.REJECT_CALL"
         const val ACTION_HANG_UP = "it.sonix.app.action.HANG_UP"
+        const val EXTRA_CALL_TOKEN = "it.sonix.app.extra.CALL_TOKEN"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == ACTION_HANG_UP) {
-            SonixInCallService.activeCall?.let { SonixInCallService.disconnect(it) }
-            return
-        }
-        val ringing = SonixInCallService.calls.firstOrNull { it.state == Call.STATE_RINGING } ?: return
+        val target = SonixInCallService.findCall(intent.getStringExtra(EXTRA_CALL_TOKEN)) ?: return
         when (intent.action) {
-            ACTION_ANSWER -> SonixInCallService.answer(ringing)
-            ACTION_REJECT -> SonixInCallService.reject(ringing)
+            ACTION_ANSWER -> if (target.state == Call.STATE_RINGING) SonixInCallService.answer(target)
+            ACTION_REJECT -> if (target.state == Call.STATE_RINGING) SonixInCallService.reject(target)
+            ACTION_HANG_UP -> if (target.state != Call.STATE_DISCONNECTED) SonixInCallService.disconnect(target)
         }
     }
 }
