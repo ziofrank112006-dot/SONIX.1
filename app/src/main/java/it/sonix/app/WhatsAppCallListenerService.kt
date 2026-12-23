@@ -47,7 +47,7 @@ class WhatsAppCallListenerService : NotificationListenerService() {
 
         if (sbn.packageName == WHATSAPP_PACKAGE && isIncomingCallNotification(notification, combined)) {
             val now = System.currentTimeMillis()
-            val key = "\${sbn.key}:call:$title:$text"
+            val key = "${sbn.key}:call:$title:$text"
             if (key != lastAnnouncementKey || now - lastAnnouncementAt >= 12_000L) {
                 lastAnnouncementKey = key
                 lastAnnouncementAt = now
@@ -65,11 +65,11 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         if (!isMessageNotification(sbn, notification, combined)) return
         if (title.isBlank() || isGenericMessageTitle(title)) return
         val now = System.currentTimeMillis()
-        val key = "\${sbn.key}:message:$title:\${notification.getWhen()}"
+        val key = "${sbn.key}:message:$title:${notification.getWhen()}"
         if (key == lastAnnouncementKey && now - lastAnnouncementAt < 12_000L) return
         lastAnnouncementKey = key
         lastAnnouncementAt = now
-        val announcement = "Hai un messaggio da \${resolveContactName(title)}."
+        val announcement = "Hai un messaggio da ${resolveContactName(title)}."
         if (ttsReady.get()) tts?.speak(announcement, TextToSpeech.QUEUE_FLUSH, null, "sonix-message-$now")
         else Log.i(TAG, announcement)
     }
