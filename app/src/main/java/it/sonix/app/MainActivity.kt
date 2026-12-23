@@ -10,6 +10,7 @@ import android.content.Intent
 import android.telecom.TelecomManager
 import android.os.Build
 import android.provider.CallLog
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
@@ -623,6 +624,12 @@ private fun HomePanel(
         ) { Text("🎙 PARLA CON SONIX", color = Color.White, fontWeight = FontWeight.Bold) }
         Text(voiceStatus.value, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(14.dp))
+        OutlinedButton(
+            onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+            shape = RoundedCornerShape(18.dp)
+        ) { Text("ATTIVA RICONOSCIMENTO CHIAMATE WHATSAPP", color = Cyan, fontSize = 10.sp) }
+        Text("SONIX ti dirà chi sta chiamando; risposta e rifiuto restano in WhatsApp.", color = Muted, fontSize = 10.sp)
+        Spacer(Modifier.height(10.dp))
         Button(
             onClick = onTestVoice,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D789A)),
