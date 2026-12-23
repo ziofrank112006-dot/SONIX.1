@@ -627,8 +627,8 @@ private fun HomePanel(
         OutlinedButton(
             onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
             shape = RoundedCornerShape(18.dp)
-        ) { Text("ATTIVA RICONOSCIMENTO CHIAMATE WHATSAPP", color = Cyan, fontSize = 10.sp) }
-        Text("SONIX ti dirà chi sta chiamando; risposta e rifiuto restano in WhatsApp.", color = Muted, fontSize = 10.sp)
+        ) { Text("ATTIVA ANNUNCI CHIAMATE E MESSAGGI", color = Cyan, fontSize = 10.sp) }
+        Text("SONIX annuncia chi ti chiama o chi ti scrive, senza leggere i messaggi e senza rispondere al posto tuo.", color = Muted, fontSize = 10.sp)
         Spacer(Modifier.height(10.dp))
         Button(
             onClick = onTestVoice,
