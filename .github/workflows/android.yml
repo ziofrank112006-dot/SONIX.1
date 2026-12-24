@@ -32,7 +32,7 @@ jobs:
           git clone --recurse-submodules https://github.com/piper-tts-apps/piper-kotlin.git ../piper-kotlin
           sed -i 's/version "8.9.2"/version "8.13.2"/g; s/version "2.0.21"/version "2.2.21"/g' ../piper-kotlin/build.gradle.kts
           # Android already provides org.xmlpull.v1; keep xpp3 only for Piper JVM tests.
-          sed -i 's/implementation("xpp3:xpp3:1.1.4c")/testImplementation("xpp3:xpp3:1.1.4c")/' ../piper-kotlin/piper-utils/build.gradle.kts
+          sed -i 's/implementation("xpp3:xpp3:1.1.4c")/compileOnly("xpp3:xpp3:1.1.4c")/' ../piper-kotlin/piper-utils/build.gradle.kts
           ../piper-kotlin/scripts/fetch-native-deps.sh
           ../piper-kotlin/scripts/stage-espeak-data.sh
       - name: Bundle Serena High offline voice
