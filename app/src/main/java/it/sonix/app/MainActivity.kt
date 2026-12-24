@@ -505,7 +505,16 @@ private fun SonixHome(
             Spacer(Modifier.height(16.dp))
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab.value) {
-                "Home" -> HomePanel(onTestVoice, onRequestDialerRole, onStartVoice, isDefaultDialer)
+                "Home" -> HomePanel(
+                    onTestVoice = onTestVoice,
+                    onRequestDialerRole = onRequestDialerRole,
+                    onStartVoice = onStartVoice,
+                    isDefaultDialer = isDefaultDialer,
+                    hasContactsPermission = hasContactsPermission.value,
+                    onRequestContactsPermission = {
+                        permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    }
+                )
                 "Telefono" -> DialerPanel(
                     initialNumber = initialDialNumber,
                     contacts = contacts.value,
@@ -552,7 +561,9 @@ private fun HomePanel(
     onTestVoice: () -> Unit,
     onRequestDialerRole: () -> Unit,
     onStartVoice: ((String) -> Unit) -> Unit,
-    isDefaultDialer: Boolean
+    isDefaultDialer: Boolean,
+    hasContactsPermission: Boolean,
+    onRequestContactsPermission: () -> Unit
 ) {
     val voiceStatus = remember { mutableStateOf("Assistente vocale offline pronto") }
     val context = LocalContext.current
@@ -571,7 +582,12 @@ private fun HomePanel(
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(hasContactsPermission) {
+        if (!hasContactsPermission) {
+            voiceStatus.value = "Per usare i comandi di chiamata, consenti prima l'accesso alla rubrica."
+            onRequestContactsPermission()
+            return@LaunchedEffect
+        }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -618,7 +634,10 @@ private fun HomePanel(
         Text("Assistente locale • nessuna connessione richiesta", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(18.dp))
         Button(
-            onClick = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+            onClick = {
+                if (!hasContactsPermission) onRequestContactsPermission()
+                else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            },
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF12516B)),
             shape = RoundedCornerShape(18.dp)
         ) { Text("🎙 PARLA CON SONIX", color = Color.White, fontWeight = FontWeight.Bold) }
