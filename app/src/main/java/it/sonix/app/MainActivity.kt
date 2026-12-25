@@ -338,7 +338,19 @@ class MainActivity : ComponentActivity() {
         }
         val isPhoneNumber = target.any { it.isDigit() } &&
             target.all { it.isDigit() || it == '+' || it == ' ' }
-        val contacts = if (isPhoneNumber) emptyList() else repository.search(target)
+
+        // Diagnostica esplicita: non confondere un permesso mancante o una
+        // rubrica vuota con un vero contatto inesistente.
+        if (!isPhoneNumber && !repository.hasContactsPermission()) {
+            status("Accesso alla rubrica non concesso. Apri le impostazioni di SONIX e abilita Contatti.")
+            return
+        }
+        val allContacts = if (isPhoneNumber) emptyList() else repository.loadContacts()
+        if (!isPhoneNumber && allContacts.isEmpty()) {
+            status("SONIX ha accesso alla rubrica, ma non legge contatti con numero. Controlla che i contatti siano salvati sul telefono o sincronizzati.")
+            return
+        }
+        val contacts = if (isPhoneNumber) emptyList() else repository.search(target, allContacts)
         val exactMatches = contacts.filter { normalizeVoice(it.displayName) == target }
         val candidates = exactMatches.ifEmpty { contacts }
         if (!isPhoneNumber && candidates.size > 1) {
@@ -354,7 +366,9 @@ class MainActivity : ComponentActivity() {
             match?.phoneNumber
         }
         if (number.isNullOrBlank()) {
-            status("Contatto non trovato nella rubrica.")
+            val heard = target.ifBlank { spoken }
+            status("Non trovo «" + heard + "». Ho letto " + allContacts.size + " contatti con numero dalla rubrica. Controlla il nome pronunciato o il numero salvato.")
+            android.util.Log.w("SONIX-CONTACTS", "Nessuna corrispondenza per '" + heard + "'; contatti caricati=" + allContacts.size)
             return
         }
         pendingCallNumber = number
